@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import json
 import sys
 import threading
 from collections.abc import AsyncIterator
@@ -11,15 +12,18 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
+from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
+from app.features.core.models import utcnow
 from app.features.downloads.items import ItemDTO
 from app.features.downloads.repository import DownloadsRepository
 from app.features.downloads.runtime.core import Download
 from app.features.downloads.store import DataStore, StoreType
-from app.features.toolbox import tools
-from app.features.toolbox.definitions import Definition
-from app.features.toolbox.schemas import Extra, Submission
+from app.features.toolbox import router, tools
+from app.features.toolbox.defaults import REMUX
+from app.features.toolbox.definitions import DefinitionRequest
+from app.features.toolbox.schemas import Extra, Job, Submission
 from app.features.toolbox.service import Context, Toolbox, ToolboxError
 from app.features.toolbox.tests import REMUX_ID, patch_tool
 from app.library.Events import EventBus, Events
@@ -235,7 +239,13 @@ async def test_custom_overwrite(
 ) -> None:
     info = await save(history, source, source.parent)
     definition = await toolbox.definitions.create(
-        Definition(name="Convert", command=[sys.executable], output_extension=extension, supports_overwrite=True)
+        DefinitionRequest(
+            key="tool.convert",
+            name="Convert",
+            command=[sys.executable],
+            output_extension=extension,
+            supports_overwrite=True,
+        )
     )
     name = (
         f"{source.stem}.tool-{definition.id}{extension}" if overwrite is False else source.with_suffix(extension).name
@@ -400,3 +410,70 @@ async def test_committed_history(
         notify.assert_called_once()
     finally:
         release.set()
+
+
+def make_context(toolbox: Toolbox, source: Path) -> Context:
+    return Context(
+        service=toolbox,
+        source=source,
+        tool=tools.configured(REMUX, toolbox.config_dir),
+        job=Job(
+            id=1,
+            tool=REMUX_ID,
+            file=source.name,
+            extra=Extra(),
+            status="running",
+            created_at=utcnow(),
+        ),
+    )
+
+
+def test_context_sidecars(toolbox: Toolbox, source: Path, tmp_path: Path) -> None:
+    get_file_sidecar(source)  # Prime the cached result so discovery must bypass it.
+    source.with_suffix(".en.srt").write_bytes(b"subtitle")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.srt"
+    outside.write_bytes(b"outside")
+    source.with_name("video.fr.srt").symlink_to(outside)
+
+    sidecars = make_context(toolbox, source).sidecars()
+    assert list(sidecars) == ["subtitle"]
+    entry = sidecars["subtitle"][0]
+    assert entry["file"] == "video.en.srt" and entry["lang"] == "en" and entry["name"].endswith(" - en")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("record", ["selected", "missing", None])
+async def test_context_record(
+    toolbox: Toolbox, history: DataStore, source: Path, monkeypatch: pytest.MonkeyPatch, terminal, record: str | None
+) -> None:
+    media = source.with_name("tracked.mp4")
+    media.write_bytes(b"original")
+    get_file_sidecar(media)  # Prime the cached result so discovery must bypass it.
+    media.with_suffix(".en.srt").write_bytes(b"subtitle")
+    info = await save(history, media, source.parent)
+    raw = await history._connection.get_record(StoreType.HISTORY.value, info._id)
+    assert raw and raw["data"]["sidecar"] == {}
+    seen: dict = {}
+
+    async def run(_ctx: Context, _binary: str, args: list[str], *, env: dict[str, str], **_kwargs: object) -> None:
+        seen["env"] = env
+        seen["context"] = json.loads(Path(env["TB_CONTEXT"]).read_text(encoding="utf-8"))
+        Path(args[-1]).write_bytes(b"remuxed")
+
+    monkeypatch.setattr(Context, "run", run)
+    data = {"tool": REMUX_ID, "file": media.name, "extra": {"overwrite_source": False}}
+    if record is not None:
+        data["record_id"] = info._id if record == "selected" else record
+    request = make_mocked_request("POST", "/api/toolbox/jobs")
+    monkeypatch.setattr(request, "json", AsyncMock(return_value=data))
+    accepted = await router.jobs_submit(request, toolbox)
+    assert isinstance(accepted, web.Response) and accepted.status == 202 and accepted.text
+    job = await terminal(json.loads(accepted.text)["id"])
+    assert job.status == "succeeded"
+    if record == "selected":
+        assert seen["env"]["TB_DOWNLOAD_ID"] == info._id and seen["env"]["TB_PRESET"] == info.preset
+        assert seen["context"]["record"] == raw
+    else:
+        assert "TB_DOWNLOAD_ID" not in seen["env"] and "TB_PRESET" not in seen["env"]
+        assert seen["context"]["record"] is None
+    assert seen["context"]["sidecars"]["subtitle"][0]["file"] == "tracked.en.srt"

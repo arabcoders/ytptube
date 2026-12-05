@@ -128,12 +128,25 @@
               </div>
             </div>
 
-            <UAlert
-              v-if="optionWarning(row)"
-              color="warning"
-              variant="soft"
-              :title="optionWarning(row)"
-            />
+            <div v-if="optionWarning(row)" class="flex flex-wrap items-center gap-2">
+              <UAlert
+                class="min-w-0 flex-1"
+                color="warning"
+                variant="soft"
+                :title="optionWarning(row)"
+              />
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-rotate-ccw"
+                :disabled="disabled"
+                @click="resetOptions(row)"
+              >
+                {{ t('presets.useToolDefault') }}
+              </UButton>
+            </div>
           </div>
         </div>
       </li>
@@ -261,6 +274,10 @@ const setOption = (
 
 const resetOption = (row: ActionRow, field: ToolboxOptionField): void => {
   Reflect.deleteProperty(row.options, field.name);
+};
+
+const resetOptions = (row: ActionRow): void => {
+  row.options = {};
 };
 
 const setTool = (row: ActionRow, value: unknown): void => {

@@ -286,7 +286,8 @@ class PoolManager:
             nTitle: str | None = None
             nMessage: str | None = None
             keep_file = finished and (entry.is_live or requeue)
-            if not keep_file and entry.is_cancelled() is True:
+            cancelled = not keep_file and entry.is_cancelled() is True
+            if cancelled:
                 nTitle = "Download Cancelled"
                 nMessage = f"Cancelled '{entry.info.title}' download."
                 self._notify.emit(Events.ITEM_CANCELLED, data=entry.info, title=nTitle, message=nMessage)
@@ -297,9 +298,16 @@ class PoolManager:
                 if entry.info.is_archivable and not entry.info.is_archived:
                     entry.info.is_archived = True
 
-                self._notify.emit(Events.ITEM_COMPLETED, data=entry.info, title=nTitle, message=nMessage)
-
             await self.queue.done.put(entry)
+            if finished and not cancelled:
+                self._notify.emit(
+                    Events.ITEM_COMPLETED,
+                    data=entry.info,
+                    title=nTitle,
+                    message=nMessage,
+                    preset_id=None if entry.info.download_skipped else preset_id,
+                )
+
             self._notify.emit(
                 Events.ITEM_MOVED,
                 data={"from": "queue", "to": "history", "preset": entry.info.preset, "item": entry.info},
@@ -308,12 +316,6 @@ class PoolManager:
             )
             if requeue:
                 await self.queue.finish_requeue(entry, keep_history=True)
-            if (
-                finished
-                and preset_id is not None
-                and not (requeue or entry.is_cancelled() or entry.info.download_skipped)
-            ):
-                self._notify.emit(Events.DOWNLOAD_SUCCEEDED, data=entry.info, preset_id=preset_id)
         else:
             LOG.warning(
                 "Completed download '%s' was not found in the queue.",

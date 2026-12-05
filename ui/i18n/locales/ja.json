@@ -5,6 +5,8 @@
     "unsupportedOptions": "このフォームでは次のオプションを編集できません：{fields}。",
     "jobs": "ジョブ",
     "outputExtension": "出力ファイルの拡張子",
+    "noOutput": "管理された出力なし",
+    "noOutputDesc": "ツールボックスはコマンドに出力パスを渡しません。",
     "allowOverwrite": "元ファイルの上書きを許可",
     "executable": "実行ファイル",
     "environment": "環境変数",
@@ -1068,7 +1070,12 @@
     "toolUnavailable": "{name} は利用できません。",
     "reorderAction": "アクション {position} を並べ替え",
     "reorderHint": "ドラッグして並べ替えるか、上下の矢印キーを使用します。",
-    "useToolDefault": "ツールのデフォルトを使用"
+    "useToolDefault": "ツールのデフォルトを使用",
+    "importActions": "インポートしたアクションを解決",
+    "importActionsDesc": "各参照に対応する既存ツールを選ぶか、スキップしてください。",
+    "importActionRef": "インポートされた参照: {ref}",
+    "skipAction": "このアクションをスキップ",
+    "resolveActions": "保存する前にインポートしたアクションを解決してください。"
   },
   "customFields": {
     "description": "ダウンロードフォームにカスタムフィールドを追加します。",

@@ -11,7 +11,7 @@ import pytest_asyncio
 from aiohttp.test_utils import make_mocked_request
 
 from app.features.toolbox import repository, router
-from app.features.toolbox.definitions import Definition, SavedDefinition, ShippedDefinition
+from app.features.toolbox.definitions import DefinitionRequest, SavedDefinition, ShippedDefinition
 from app.features.toolbox.schemas import Extra, Result, Submission
 from app.features.toolbox.service import Context, Toolbox
 from app.features.toolbox.tests import REMUX_ID, patch_tool
@@ -19,8 +19,9 @@ from app.features.toolbox.tests import REMUX_ID, patch_tool
 
 @pytest_asyncio.fixture
 async def definition(toolbox: Toolbox) -> SavedDefinition:
-    spec = Definition.model_validate(
+    spec = DefinitionRequest.model_validate(
         {
+            "key": "tool.convert",
             "name": "Convert",
             "command": [sys.executable],
             "output_extension": ".json",
@@ -70,7 +71,7 @@ print("stderr diagnostic", file=sys.stderr)
     monkeypatch.setenv("INHERITED", "inherited")
     monkeypatch.setenv("WRAPPER_MODE", "server default")
     literal = '{"key":"literal argument with spaces"}'
-    spec = Definition.model_validate(
+    spec = DefinitionRequest.model_validate(
         {
             **definition.model_dump(exclude={"id", "default"}),
             "command": [sys.executable, str(script), "{input}", "{output}", "{param.mode}", literal],
@@ -109,7 +110,9 @@ print("stderr diagnostic", file=sys.stderr)
 @pytest.mark.asyncio
 async def test_custom_discovery(toolbox: Toolbox, definition: SavedDefinition, tmp_path: Path) -> None:
     missing = await toolbox.definitions.create(
-        Definition(name="Missing", output_extension=".json", command=[str(tmp_path / "no executable")])
+        DefinitionRequest(
+            key="tool.missing", name="Missing", output_extension=".json", command=[str(tmp_path / "no executable")]
+        )
     )
     items = {item["id"]: item for item in await toolbox.tools()}
     assert items[REMUX_ID]["supports_overwrite"] is True
@@ -129,8 +132,11 @@ async def test_relative_executable(toolbox: Toolbox, definition: SavedDefinition
     script = tmp_path / "configured wrapper"
     script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     script.chmod(0o700)
-    spec = Definition(
-        name=definition.name, command=["./configured wrapper"], output_extension=definition.output_extension
+    spec = DefinitionRequest(
+        key=definition.key,
+        name=definition.name,
+        command=["./configured wrapper"],
+        output_extension=definition.output_extension,
     )
     assert await toolbox.definitions.replace(definition.id, spec)
     assert next(item for item in await toolbox.tools() if item["id"] == definition.id)["available"]
@@ -140,7 +146,7 @@ async def test_relative_executable(toolbox: Toolbox, definition: SavedDefinition
 async def test_shipped_definition_seed(
     toolbox: Toolbox, definition: SavedDefinition, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    shipped = ShippedDefinition(default_key="shipped", **definition.model_dump(exclude={"id", "default"}))
+    shipped = ShippedDefinition(default_key="shipped", **definition.model_dump(exclude={"id", "default", "key"}))
     defaults = repository.DEFAULT_TOOLS
     monkeypatch.setattr(repository, "DEFAULT_TOOLS", (*defaults, shipped))
     await toolbox.definitions.seed()
@@ -159,7 +165,9 @@ async def test_shipped_definition_seed(
 @pytest.mark.asyncio
 async def test_queued_definition(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch, terminal) -> None:
     definition = await toolbox.definitions.create(
-        Definition(name="Convert", output_extension=".txt", command=[sys.executable, "original"])
+        DefinitionRequest(
+            key="tool.convert", name="Convert", output_extension=".txt", command=[sys.executable, "original"]
+        )
     )
     entered, release = asyncio.Event(), asyncio.Event()
 

@@ -111,8 +111,12 @@ to using **max concurrent downloads** field in preset add/edit form.
 Edit preset settings. Under **Actions > After download**, add the tools you want to run.
 Drag the rows to reorder them, or focus a row's reorder button and press the Up or Down arrow key. Save the preset.
 
-After a successful download, Toolbox runs the actions in the saved order on the completed file. Each action gets the
-same file, and automatic jobs save any output separately. Check **Tools > Jobs** for progress and results.
+Toolbox runs the actions in order on the completed file. It uses the preset selected when the download starts.
+
+Toolbox saves any managed output separately. Open **Tools > Jobs** for progress and results.
+
+If you move a preset to another installation, import its [custom tools](docs/toolbox.md#copy-and-share-tools) first.
+The preset uses each tool’s key to find it. If a tool is missing, choose a replacement or skip the action before saving.
 
 # Filename trimming
 

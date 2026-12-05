@@ -61,22 +61,40 @@
       </div>
     </details>
 
-    <div class="ytp-card-padded-lg grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+    <div
+      class="ytp-card-padded-lg grid gap-4"
+      :class="noOutput ? '' : 'sm:grid-cols-[minmax(0,1fr)_10rem]'"
+    >
       <UFormField class="w-full" :label="t('common.name')" :error="errors.name" required>
         <UInput v-model="form.name" size="lg" :disabled="busy" class="w-full" />
       </UFormField>
       <UFormField
+        v-if="!noOutput"
         class="w-full"
         :label="t('toolbox.outputExtension')"
         :error="errors.output_extension"
         required
       >
         <UInput
-          v-model="form.output_extension"
+          v-model="outputExtension"
           dir="ltr"
           placeholder=".mp4"
           size="lg"
           :disabled="busy"
+          class="w-full"
+        />
+      </UFormField>
+      <UFormField
+        class="w-full sm:col-span-2"
+        :label="t('common.keyLabel')"
+        :error="keyError"
+        required
+      >
+        <UInput
+          v-model.trim="form.key"
+          dir="ltr"
+          placeholder="tool.extract.flac"
+          :disabled="busy || !!definition"
           class="w-full"
         />
       </UFormField>
@@ -96,9 +114,16 @@
         />
       </UFormField>
       <USwitch
+        v-model="noOutput"
+        :label="t('toolbox.noOutput')"
+        :description="t('toolbox.noOutputDesc')"
+        :disabled="busy"
+        class="sm:col-span-2"
+      />
+      <USwitch
         v-model="form.supports_overwrite"
         :label="t('toolbox.allowOverwrite')"
-        :disabled="busy"
+        :disabled="busy || noOutput"
         class="sm:col-span-2"
       />
     </div>
@@ -415,6 +440,19 @@ const { confirmDialog } = useDialog();
 const { get, listForImport } = useToolboxDefinitions();
 const action = useFormSubmit();
 const form = ref(makeToolboxDraft(props.definition));
+const noOutput = computed({
+  get: () => form.value.output_extension === null,
+  set: (value: boolean) => {
+    form.value.output_extension = value ? null : '';
+    if (value) form.value.supports_overwrite = false;
+  },
+});
+const outputExtension = computed({
+  get: () => (typeof form.value.output_extension === 'string' ? form.value.output_extension : ''),
+  set: (value: string) => {
+    form.value.output_extension = value;
+  },
+});
 const initial = JSON.stringify(form.value);
 const importString = ref('');
 const selected = ref<number>();
@@ -427,6 +465,14 @@ const changed = computed(() => JSON.stringify(form.value) !== initial);
 const dirty = computed(() => changed.value || Boolean(importString.value));
 const parsed = computed(() => buildToolboxDefinition(form.value));
 const valid = computed(() => Boolean(parsed.value.value) && !busy.value);
+const keyError = computed(() => {
+  return (
+    props.errors.key ||
+    (parsed.value.invalidKey === 'INVALID'
+      ? t('errors.INVALID', { field: t('common.keyLabel') })
+      : '')
+  );
+});
 const duplicateError = (field: string, label: string): string | undefined => {
   const duplicate = parsed.value.duplicate;
   return duplicate?.field === field
@@ -504,7 +550,7 @@ const importExisting = async (id?: number): Promise<void> => {
     if (!(await confirmOverwrite())) return;
     const value = await action.run(() => get(id));
     if (!value) return;
-    form.value = { ...makeToolboxDraft(value), name: form.value.name };
+    form.value = { ...makeToolboxDraft(value), key: '', name: form.value.name };
   } finally {
     selected.value = undefined;
     importingExisting.value = false;

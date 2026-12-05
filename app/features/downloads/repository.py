@@ -16,6 +16,7 @@ from app.library.Singleton import Singleton
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from contextlib import AbstractAsyncContextManager
+    from typing import Any
 
     from aiohttp import web
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -114,6 +115,20 @@ class DownloadsRepository(metaclass=Singleton):
 
     async def get_by_id(self, type_value: str, id: str) -> ItemDTO | None:
         return await self.get(type_value, key=id)
+
+    async def get_record(self, type_value: str, id: str) -> dict[str, Any] | None:
+        await self.flush()
+        async with self.session() as session:
+            model = await session.get(DownloadModel, id)
+            if model is None or model.type != type_value:
+                return None
+            return {
+                "id": model.id,
+                "type": model.type,
+                "url": model.url,
+                "created_at": model.created_at.isoformat(),
+                "data": model.data,
+            }
 
     async def get_many_by_ids(self, type_value: str, ids: Iterable[str]) -> list[tuple[str, ItemDTO]]:
         ids = list(ids)

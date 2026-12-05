@@ -478,13 +478,9 @@ const exportItem = async (item: Preset): Promise<void> => {
   const exported = exportPreset(item, tools.value);
   if (typeof exported === 'string') {
     copyText(exported);
-  } else if ('missing' in exported) {
-    notification.error(t('presets.missingTool', { id: exported.missing }));
-  } else if ('duplicate' in exported) {
-    notification.error(t('common.keyAlreadyExists', { key: exported.duplicate }));
-  } else {
-    notification.error(t('errors.INVALID', { field: t('common.name') }));
+    return;
   }
+  notification.error(t('presets.missingTool', { id: exported.missing }));
 };
 
 const syncPageQuery = async (pageNumber: number): Promise<void> => {

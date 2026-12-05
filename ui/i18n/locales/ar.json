@@ -5,6 +5,8 @@
     "unsupportedOptions": "لا يمكن لهذا النموذج تعديل هذه الخيارات: {fields}.",
     "jobs": "المهام",
     "outputExtension": "امتداد الملف الناتج",
+    "noOutput": "بدون مخرجات مُدارة",
+    "noOutputDesc": "لا يمرّر صندوق الأدوات مسار إخراج إلى الأمر.",
     "allowOverwrite": "السماح بالكتابة فوق الملف المصدر",
     "executable": "البرنامج التنفيذي",
     "environment": "متغيّرات البيئة",
@@ -1068,7 +1070,12 @@
     "toolUnavailable": "{name} غير متاحة.",
     "reorderAction": "إعادة ترتيب الإجراء {position}",
     "reorderHint": "اسحب لإعادة الترتيب، أو استخدم مفتاحي السهمين لأعلى ولأسفل.",
-    "useToolDefault": "استخدام الافتراضي للأداة"
+    "useToolDefault": "استخدام الافتراضي للأداة",
+    "importActions": "حل الإجراءات المستوردة",
+    "importActionsDesc": "اختر أداة موجودة لكل مرجع، أو تخطّه.",
+    "importActionRef": "المرجع المستورد: {ref}",
+    "skipAction": "تخطي هذا الإجراء",
+    "resolveActions": "حل الإجراءات المستوردة قبل الحفظ."
   },
   "customFields": {
     "description": "إضافة حقول مخصصة إلى نموذج التنزيل.",

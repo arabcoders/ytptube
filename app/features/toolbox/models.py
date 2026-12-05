@@ -13,9 +13,10 @@ class ToolboxDefinitionModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     default_key: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)
+    key: Mapped[str | None] = mapped_column(Text, unique=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    output_extension: Mapped[str] = mapped_column(Text, nullable=False)
+    output_extension: Mapped[str | None] = mapped_column(Text, nullable=True)
     supports_overwrite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     command: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     env: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False, default=dict)

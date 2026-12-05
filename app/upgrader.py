@@ -10,6 +10,7 @@ import logging
 import os
 from pathlib import Path
 
+from app import python_package_path
 from app.library.logging import get_logger
 from app.library.PackageInstaller import PackageInstaller, Packages
 
@@ -35,7 +36,7 @@ class Upgrader:
             LOG.debug("Loading environment variables from '%s'.", envFile, extra={"env_file": str(envFile)})
             load_dotenv(str(envFile))
 
-        user_site: Path = config_path / f"python{sys.version_info.major}.{sys.version_info.minor}-packages"
+        user_site = python_package_path(config_path)
         user_site_ver: Path = user_site / ".version"
 
         from app.library.version import APP_COMMIT_SHA, APP_VERSION

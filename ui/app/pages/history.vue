@@ -585,7 +585,8 @@
 
     <ToolboxCreateModal
       v-if="toolboxSource !== null"
-      :file="toolboxSource"
+      :file="toolboxSource.file"
+      :record-id="toolboxSource.recordId"
       @close="toolboxSource = null"
       @created="showToolboxJob"
     />
@@ -656,7 +657,7 @@ const { downloadTitle } = useDownloadTitle();
 const { toggleExpand, isExpanded, expandClass } = useExpandableMeta();
 const { canShare, shareUrl } = useWebShare();
 const downloadFormHandoff = useFormHandoff<item_request>('download');
-const toolboxSource = ref<string | null>(null);
+const toolboxSource = ref<{ file: string; recordId: string } | null>(null);
 const toolboxJob = ref<number | null>(null);
 const showToolboxJob = (job: ToolboxJob): void => {
   toolboxSource.value = null;
@@ -957,7 +958,7 @@ const fileActions = (item: StoreItem): DropdownMenuItem[] => {
       label: t('toolbox.title'),
       icon: 'i-lucide-wrench',
       onSelect: () => {
-        toolboxSource.value = getItemPath(item);
+        toolboxSource.value = { file: getItemPath(item), recordId: item._id };
       },
     });
   }

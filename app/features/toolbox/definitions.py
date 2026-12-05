@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, ClassVar, Self
 
 from pydantic import (
     AfterValidator,
@@ -18,6 +18,11 @@ from pydantic import (
 ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 INPUT = "TB_IN"
 OUTPUT = "TB_OUT"
+CONTEXT = "TB_CONTEXT"
+DOWNLOAD_ID = "TB_DOWNLOAD_ID"
+PRESET = "TB_PRESET"
+RESERVED_ENV = frozenset({INPUT, OUTPUT, CONTEXT, DOWNLOAD_ID, PRESET})
+ToolKey = Annotated[str, Field(pattern=r"^tool\.[a-z0-9]+(?:[._-][a-z0-9]+)*$", max_length=128)]
 
 
 class Param(BaseModel):
@@ -64,10 +69,11 @@ class Param(BaseModel):
 
 class Definition(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+    reserved: ClassVar[frozenset[str]] = RESERVED_ENV
 
     name: str = Field(min_length=1)
     description: str = ""
-    output_extension: str
+    output_extension: str | None
     supports_overwrite: bool = False
     command: list[str] = Field(min_length=1)
     env: dict[str, str] = Field(default_factory=dict)
@@ -76,14 +82,19 @@ class Definition(BaseModel):
     @model_validator(mode="after")
     def check(self) -> Self:
         extension = self.output_extension
-        if (
-            not self.name.strip()
-            or not extension.startswith(".")
+        if not self.name.strip():
+            msg = "A tool needs a name."
+            raise ValueError(msg)
+        if extension is not None and (
+            not extension.startswith(".")
             or extension == ".."
             or Path(extension).parts != (extension,)
             or "\0" in extension
         ):
-            msg = "A tool needs a name and a file extension such as .flac."
+            msg = "Use a file extension such as .flac, or select no managed output."
+            raise ValueError(msg)
+        if extension is None and (self.supports_overwrite or "{output}" in self.command[1:]):
+            msg = "A tool with no managed output cannot use {output} or overwrite the source through Toolbox."
             raise ValueError(msg)
         if not self.command[0].strip() or any("\0" in arg for arg in self.command):
             msg = "The command must start with an executable and contain valid arguments."
@@ -94,9 +105,9 @@ class Definition(BaseModel):
             not all(ENV_KEY.fullmatch(key) for key in names)
             or any("\0" in value for value in self.env.values())
             or len(keys) != len(names)
-            or {INPUT, OUTPUT}.intersection(keys)
+            or self.reserved.intersection(keys)
         ):
-            msg = "Use distinct environment and parameter names. Input and Output names are reserved."
+            msg = "Use distinct environment and parameter names. Toolbox environment names are reserved."
             raise ValueError(msg)
         return self
 
@@ -123,12 +134,19 @@ class Definition(BaseModel):
         )
 
 
+class DefinitionRequest(Definition):
+    key: ToolKey
+
+
 class ShippedDefinition(Definition):
     default_key: str = Field(exclude=True)
 
 
 class SavedDefinition(Definition):
+    reserved: ClassVar[frozenset[str]] = frozenset({INPUT, OUTPUT})
+
     id: int
+    key: ToolKey
     default_key: str | None = Field(exclude=True)
 
     @computed_field

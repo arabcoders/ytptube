@@ -5,6 +5,8 @@
     "unsupportedOptions": "此表单无法编辑以下选项：{fields}。",
     "jobs": "作业",
     "outputExtension": "输出文件扩展名",
+    "noOutput": "不管理输出文件",
+    "noOutputDesc": "工具箱不会向命令传递输出路径。",
     "allowOverwrite": "允许覆盖源文件",
     "executable": "可执行程序",
     "environment": "环境变量",
@@ -1068,7 +1070,12 @@
     "toolUnavailable": "{name} 不可用。",
     "reorderAction": "重新排序操作 {position}",
     "reorderHint": "拖动以重新排序，或使用上下方向键。",
-    "useToolDefault": "使用工具默认值"
+    "useToolDefault": "使用工具默认值",
+    "importActions": "处理导入的操作",
+    "importActionsDesc": "为每个引用选择现有工具，或跳过。",
+    "importActionRef": "导入的引用：{ref}",
+    "skipAction": "跳过此操作",
+    "resolveActions": "保存前请先处理导入的操作。"
   },
   "customFields": {
     "description": "向下载表单添加自定义字段。",

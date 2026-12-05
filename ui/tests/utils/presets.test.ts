@@ -6,6 +6,7 @@ import {
   isPresetWorkerLimit,
   movePresetAction,
   normalizePresetActions,
+  parsePresetActions,
 } from '~/utils/presets';
 
 const preset: Preset = {
@@ -35,7 +36,7 @@ it.each([-1, 1.5, 1001, '2', null])('rejects invalid limit %s', (value) => {
   expect(isPresetWorkerLimit(value)).toBe(false);
 });
 
-it('exports named actions', () => {
+it('exports stable action keys', () => {
   const exported = exportPreset(
     {
       ...preset,
@@ -48,15 +49,15 @@ it('exports named actions', () => {
       },
     },
     [
-      { id: 8, name: 'Extract FLAC' },
-      { id: 17, name: 'tool.whisper.subtitles' },
+      { id: 8, key: 'tool.extract.flac' },
+      { id: 17, key: 'tool.whisper.subtitles' },
     ],
   );
 
   if (typeof exported !== 'string') throw new Error('Preset export failed');
   expect(decode(exported)).toEqual({
     _type: 'preset',
-    _version: '2.7',
+    _version: '2.8',
     name: 'example',
     max_workers: 0,
     actions: {
@@ -69,16 +70,78 @@ it('exports named actions', () => {
   });
 });
 
-it('rejects unresolved exports', () => {
+it('rejects missing export tools', () => {
   const item: Preset = { ...preset, actions: { after_download: [{ tool: 17 }] } };
   expect(exportPreset(item, [])).toEqual({ missing: 17 });
-  expect(exportPreset(item, [{ id: 17, name: '...' }])).toEqual({ invalid: true });
   expect(
     exportPreset(item, [
-      { id: 17, name: 'Captions' },
-      { id: 18, name: 'Tool.Captions' },
+      { id: 16, key: 'tool.extract.flac' },
+      { id: 18, key: 'tool.whisper.subtitles' },
     ]),
-  ).toEqual({ duplicate: 'tool.captions' });
+  ).toEqual({ missing: 17 });
+});
+
+it('resolves stable action keys', () => {
+  expect(
+    parsePresetActions(
+      {
+        after_download: [
+          { tool: 'tool.extract.flac', options: { MODE: 'copy' } },
+          { tool: 'tool.whisper.subtitles' },
+        ],
+      },
+      '2.8',
+      [
+        { id: 8, key: 'tool.extract.flac' },
+        { id: 17, key: 'tool.whisper.subtitles' },
+      ],
+    ),
+  ).toEqual([
+    { ref: 'tool.extract.flac', tool: 8, options: { MODE: 'copy' } },
+    { ref: 'tool.whisper.subtitles', tool: 17 },
+  ]);
+});
+
+it('keeps old references unresolved', () => {
+  expect(
+    parsePresetActions(
+      { after_download: [{ tool: 'tool.extract.flac', options: { MODE: 'copy' } }] },
+      '2.7',
+      [{ id: 8, key: 'tool.extract.flac' }],
+    ),
+  ).toEqual([{ ref: 'tool.extract.flac', options: { MODE: 'copy' } }]);
+});
+
+it('keeps missing references ordered', () => {
+  expect(
+    parsePresetActions(
+      {
+        after_download: [
+          { tool: 'tool.missing', options: { MODE: 'copy' } },
+          { tool: 'tool.extract.flac' },
+        ],
+      },
+      '2.8',
+      [{ id: 8, key: 'tool.extract.flac' }],
+    ),
+  ).toEqual([
+    { ref: 'tool.missing', options: { MODE: 'copy' } },
+    { ref: 'tool.extract.flac', tool: 8 },
+  ]);
+});
+
+it('rejects malformed actions', () => {
+  expect(parsePresetActions(undefined, '2.8', [])).toBeNull();
+  expect(parsePresetActions({ after_download: 'bad' }, '2.8', [])).toBeNull();
+  expect(parsePresetActions({ after_download: [{ tool: 8 }] }, '2.8', [])).toBeNull();
+  expect(
+    parsePresetActions(
+      { after_download: [{ tool: 'tool.extract.flac', options: { BAD: {} } }] },
+      '2.8',
+      [],
+    ),
+  ).toBeNull();
+  expect(parsePresetActions({}, '2.8', [])).toEqual([]);
 });
 
 it('keeps action order', () => {

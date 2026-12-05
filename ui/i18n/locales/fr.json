@@ -5,6 +5,8 @@
     "unsupportedOptions": "Ce formulaire ne peut pas modifier ces options : {fields}.",
     "jobs": "Tâches",
     "outputExtension": "Extension de sortie",
+    "noOutput": "Aucune sortie gérée",
+    "noOutputDesc": "La boîte à outils ne transmet pas de chemin de sortie à la commande.",
     "allowOverwrite": "Autoriser l’écrasement du fichier source",
     "executable": "Exécutable",
     "environment": "Variables d’environnement",
@@ -1068,7 +1070,12 @@
     "toolUnavailable": "{name} n'est pas disponible.",
     "reorderAction": "Réordonner l'action {position}",
     "reorderHint": "Faites glisser pour réordonner, ou utilisez les flèches haut et bas.",
-    "useToolDefault": "Utiliser la valeur par défaut de l'outil"
+    "useToolDefault": "Utiliser la valeur par défaut de l'outil",
+    "importActions": "Résoudre les actions importées",
+    "importActionsDesc": "Sélectionnez un outil existant pour chaque référence, ou ignorez-la.",
+    "importActionRef": "Référence importée : {ref}",
+    "skipAction": "Ignorer cette action",
+    "resolveActions": "Résolvez les actions importées avant d'enregistrer."
   },
   "customFields": {
     "description": "Ajouter des champs personnalisés au formulaire de téléchargement.",

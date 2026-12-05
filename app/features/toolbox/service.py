@@ -11,7 +11,7 @@ from collections import deque
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
@@ -20,13 +20,14 @@ from app.features.presets.service import Presets
 from app.features.streaming import utils as process
 from app.features.streaming.library.ffprobe import ffprobe
 from app.features.streaming.types import FFProbeError
+from app.features.toolbox.migration import Migration
 from app.features.toolbox.repository import DefinitionsRepository, ToolboxRepository
 from app.features.toolbox.schemas import TERMINAL, Extra, Job, Result, Status, Submission
 from app.features.toolbox.tools import Tool, configured
 from app.library.config import Config
 from app.library.Events import EventBus, Events
 from app.library.Services import Services
-from app.library.Utils import get_file
+from app.library.Utils import get_file, scan_file_sidecars
 
 if TYPE_CHECKING:
     from aiohttp import web
@@ -65,6 +66,7 @@ class Context:
     job: Job
     source: Path
     tool: Tool
+    record_id: str | None = None
     unsafe: bool = False
     folder: Path | None = None
     last_event: float = float("-inf")
@@ -83,6 +85,44 @@ class Context:
         folder = Path(tempfile.mkdtemp(prefix=f"ytp-tmp-{self.job.id}-", dir=self.service.config.temp_path))
         self.folder = folder
         return folder
+
+    async def record(self) -> dict[str, Any] | None:
+        from app.features.downloads.repository import DownloadsRepository
+        from app.features.downloads.store import StoreType
+
+        if self.record_id is None:
+            return None
+        return await DownloadsRepository.get_instance().get_record(StoreType.HISTORY.value, self.record_id)
+
+    def sidecars(self) -> dict[str, list[dict[str, Any]]]:
+        try:
+            found = scan_file_sidecars(self.source)
+        except OSError:
+            return {}
+        parent, root = self.source.parent.resolve(), self.root
+        source = self.source.resolve()
+        result: dict[str, list[dict[str, Any]]] = {}
+        for category, entries in found.items():
+            files = []
+            for entry in entries:
+                file = entry.get("file")
+                if not isinstance(file, Path):
+                    continue
+                try:
+                    path = file.resolve()
+                except OSError:
+                    continue
+                if (
+                    path == source
+                    or not path.is_file()
+                    or not path.is_relative_to(parent)
+                    or not path.is_relative_to(root)
+                ):
+                    continue
+                files.append({**entry, "file": path.relative_to(parent).as_posix()})
+            if files:
+                result[category] = files
+        return result
 
     def destination(self, suffix: str) -> Path:
         if self.job.extra.overwrite_source:
@@ -197,15 +237,21 @@ class Toolbox:
         from app.library.sqlite_store import SqliteStore
 
         await SqliteStore.get_instance().get_connection()
+        migration = Migration(self.config)
+        if not await migration.run() and await migration.should_run():
+            msg = "Could not assign keys to existing Toolbox tools."
+            raise RuntimeError(msg)
         await self.definitions.seed()
         await self.repo.interrupt()
         self.worker = asyncio.create_task(self.work(), name="toolbox")
-        EventBus.get_instance().subscribe(Events.DOWNLOAD_SUCCEEDED, self.after_download, "toolbox.after_download")
+        EventBus.get_instance().subscribe(Events.ITEM_COMPLETED, self.after_download, "toolbox.after_download")
 
     def emit(self, job: Job) -> None:
         EventBus.get_instance().emit(Events.TOOLBOX_JOB, data=job.model_dump(mode="json"))
 
-    async def after_download(self, event: Event, _: str, *, preset_id: int) -> None:
+    async def after_download(self, event: Event, _: str, *, preset_id: int | None = None) -> None:
+        if preset_id is None:
+            return
         preset = Presets.get_instance().get(preset_id)
         item: ItemDTO = event.data
         if not preset or not (actions := preset.actions.get("after_download")) or not item.filename:
@@ -215,7 +261,12 @@ class Toolbox:
         for action in actions:
             try:
                 await self.submit(
-                    Submission(tool=action.tool, file=file, extra=Extra(overwrite_source=False, options=action.options))
+                    Submission(
+                        tool=action.tool,
+                        file=file,
+                        record_id=item._id,
+                        extra=Extra(overwrite_source=False, options=action.options),
+                    )
                 )
             except ToolboxError as exc:
                 reason = str(exc)
@@ -243,6 +294,7 @@ class Toolbox:
             items.append(
                 {
                     "id": definition.id,
+                    "key": definition.key,
                     "name": tool.name,
                     "description": tool.description,
                     "available": reason is None,
@@ -301,7 +353,7 @@ class Toolbox:
                     "created_at": utcnow(),
                 }
             )
-            ctx = Context(service=self, job=job, source=source, tool=tool)
+            ctx = Context(service=self, job=job, source=source, tool=tool, record_id=data.record_id)
             self.pending.append(ctx)
             self.emit(job)
             self.wake.set()
@@ -415,7 +467,7 @@ class Toolbox:
         return await tool.execute(ctx)
 
     async def shutdown(self, _: web.Application | None = None) -> None:
-        EventBus.get_instance().unsubscribe(Events.DOWNLOAD_SUCCEEDED, "toolbox.after_download")
+        EventBus.get_instance().unsubscribe(Events.ITEM_COMPLETED, "toolbox.after_download")
         async with self.lock:
             self.closing = True
             self.wake.set()

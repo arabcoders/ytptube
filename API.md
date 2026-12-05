@@ -2801,6 +2801,7 @@ with an appropriate HTTP status code.
   "items": [
     {
       "id": 1,
+      "key": "tool.remux",
       "name": "Remux into MP4",
       "description": "Copy streams into MP4 without re-encoding.",
       "available": true,
@@ -2874,6 +2875,7 @@ with an appropriate HTTP status code.
 ```json
 {
   "id": 2,
+  "key": "tool.extract.flac",
   "name": "Extract FLAC",
   "description": "Save the first audio track as FLAC.",
   "output_extension": ".flac",
@@ -2897,6 +2899,7 @@ with an appropriate HTTP status code.
 **Body**:
 ```json
 {
+  "key": "tool.extract.flac",
   "name": "Extract FLAC",
   "description": "Save the first audio track as FLAC.",
   "output_extension": ".flac",
@@ -2907,14 +2910,18 @@ with an appropriate HTTP status code.
 }
 ```
 
-**Notes**:
-- `name`, `output_extension`, and a nonempty `command` array are required.
-- See the [Toolbox guide](docs/toolbox.md) for command arguments and parameters.
+**Body Parameters**:
+- `key` (string, required): Unique key matching `^tool\.[a-z0-9]+(?:[._-][a-z0-9]+)*$`. Maximum: 128 characters.
+- `name` (string, required): Tool name.
+- `output_extension` (string or `null`, required): File extension such as `.flac`. Use `null` for no managed output.
+- `command` (array, required): Executable followed by its arguments. `{output}` requires a non-null `output_extension`.
+- `supports_overwrite` (boolean, optional): Default: `false`. Must be `false` when `output_extension` is `null`.
 
 **Response**: `201 Created` with the [tool definition](#get-apitoolboxdefinitionsid) and its generated ID.
 
 **Error Responses**:
 - `400 Bad Request` - Invalid request body or validation error.
+- `409 Conflict` - Tool key already exists.
 
 ---
 
@@ -2924,7 +2931,7 @@ with an appropriate HTTP status code.
 **Path Parameter**:
 - `id`: Tool ID.
 
-**Body**: Full tool definition with the same fields as [POST /api/toolbox/definitions](#post-apitoolboxdefinitions).
+**Body**: Full tool definition with its current `key`. See [POST /api/toolbox/definitions](#post-apitoolboxdefinitions).
 
 **Notes**:
 - Queued and running jobs keep the definition they were submitted with.
@@ -2934,7 +2941,7 @@ with an appropriate HTTP status code.
 **Error Responses**:
 - `400 Bad Request` - Invalid tool ID, invalid request body, or validation error.
 - `404 Not Found` - Tool not found.
-- `409 Conflict` - Shipped tools cannot be modified.
+- `409 Conflict` - Built in tool or the request changes the tool key.
 
 ---
 
@@ -2964,15 +2971,17 @@ with an appropriate HTTP status code.
 {
   "tool": 1,
   "file": "shows/episode.mp4",
+  "record_id": "<uuid>",
   "extra": { "overwrite_source": true, "options": {} }
 }
 ```
 
-- `tool`: Integer tool ID from [GET /api/toolbox/tools](#get-apitoolboxtools).
-- `file`: File path relative to `download_path`.
-- `extra`:
-  - `overwrite_source` is a boolean. It defaults to `true` for tools that support overwrite. Other tools ignore it and save a separate file.
-  - `options` is an object of tool-specific options (default `{}`) may be required depending on the tool.
+**Body Parameters**:
+- `tool` (integer, required): Tool ID from [GET /api/toolbox/tools](#get-apitoolboxtools).
+- `file` (string, required): File path relative to `download_path`.
+- `record_id` (string or `null`, optional): Nonempty History item `_id`. Default: `null`. Unknown IDs are ignored.
+- `extra.overwrite_source` (boolean, optional): Default: `true`. Ignored if the tool does not support overwrite.
+- `extra.options` (object, optional): Tool parameters from `options_schema`. Default: `{}`.
 
 **Response**: `202 Accepted` with the job object:
 ```json
@@ -2997,7 +3006,7 @@ with an appropriate HTTP status code.
 - `created_at`, `started_at`, `finished_at`: ISO 8601 timestamps. `started_at` and `finished_at` are `null` until set.
 - `progress`: Percentage from `0` to `100`, or `null` when indeterminate or skipped.
 - `message`: Current status text or `null`.
-- `result`: `{"outputs": [...]}` with paths relative to `download_path` on success.
+- `result`: `{"outputs": [...]}` on success. Paths are relative to `download_path`. Tools with no managed output return `{"outputs": []}`.
 - `error`, `error_code`: Failure message and code, or `null`.
 - `log`: The last 16 KiB of stderr.
 
@@ -3202,9 +3211,8 @@ Binary image data with appropriate headers
 
 **Notes**:
 - `max_workers` is an optional integer from `0` to `1000`. Values above `0` cap concurrent downloads using this preset.
-- `actions` (optional): Defaults to `{}`. `after_download` is the only supported trigger. YTPTube queues its actions in array order.
-- `tool` (required for each action): Integer tool ID from [GET /api/toolbox/tools](#get-apitoolboxtools).
-- `options` (optional for each action): Parameter overrides from the tool's `options_schema`. Defaults to `{}`.
+- `actions` is optional and defaults to `{}`. Its only supported field is `after_download`, an ordered array.
+- Each action requires an integer `tool` ID from [GET /api/toolbox/tools](#get-apitoolboxtools). Its `options` follow the tool's `options_schema` and default to `{}`.
 
 **Response**:
 ```json

@@ -70,6 +70,66 @@
       </div>
     </details>
 
+    <div v-if="pendingActions.length" class="ytp-card-padded-lg space-y-3">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2 text-sm font-semibold text-highlighted">
+          <UIcon name="i-lucide-list-ordered" class="size-4 text-toned" />
+          <span>{{ t('presets.importActions') }}</span>
+        </div>
+        <p class="text-xs text-toned">{{ t('presets.importActionsDesc') }}</p>
+      </div>
+      <UAlert v-if="importToolsError" color="error" variant="soft" :title="importToolsError" />
+      <div
+        v-for="row in pendingActions"
+        :key="row.id"
+        class="ytp-form-group grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+      >
+        <p class="self-center font-mono text-xs text-toned" dir="ltr">
+          {{ t('presets.importActionRef', { ref: row.ref }) }}
+        </p>
+        <div class="flex items-center gap-2">
+          <USelectMenu
+            v-model="row.tool"
+            :items="importToolItems"
+            value-key="value"
+            label-key="label"
+            :placeholder="t('common.selectOption')"
+            :aria-label="`${t('common.selectOption')}: ${row.ref}`"
+            :search-input="{ placeholder: t('common.search') }"
+            :disabled="importInProgress"
+            size="lg"
+            class="w-full min-w-0"
+          />
+          <UTooltip
+            v-if="row.options && Object.keys(row.options).length"
+            :text="t('presets.useToolDefault')"
+          >
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-rotate-ccw"
+              square
+              :aria-label="t('presets.useToolDefault')"
+              :disabled="importInProgress"
+              @click="row.options = undefined"
+            />
+          </UTooltip>
+        </div>
+      </div>
+      <div class="flex justify-end">
+        <UButton
+          type="button"
+          color="primary"
+          icon="i-lucide-check"
+          :disabled="!pendingResolved || importInProgress"
+          @click="applyPendingActions"
+        >
+          {{ t('common.apply') }}
+        </UButton>
+      </div>
+    </div>
+
     <div class="ytp-card-padded-lg space-y-4">
       <UFormField class="w-full" :label="t('common.name')" :help="t('common.presetNameDesc')">
         <UInput
@@ -272,7 +332,10 @@
     </div>
 
     <div class="ytp-card-padded-lg">
-      <PresetActions v-model="afterDownload" :disabled="addInProgress" />
+      <PresetActions
+        v-model="afterDownload"
+        :disabled="addInProgress || importInProgress || pendingActions.length > 0"
+      />
     </div>
 
     <UModal
@@ -301,7 +364,13 @@ import type { ImportedItem } from '~/types';
 import type { AutoCompleteOptions } from '~/types/autocomplete';
 import type { Preset, PresetAction } from '~/types/presets';
 import { normalizePresetName } from '~/utils';
-import { isPresetWorkerLimit, MAX_PRESET_WORKERS, normalizePresetActions } from '~/utils/presets';
+import {
+  isPresetWorkerLimit,
+  MAX_PRESET_WORKERS,
+  normalizePresetActions,
+  parsePresetActions,
+  type PresetActionImport,
+} from '~/utils/presets';
 
 const { t } = useI18n();
 
@@ -316,9 +385,17 @@ const props = defineProps<{
   addInProgress?: boolean;
 }>();
 
+const SKIP_ACTION = 'skip';
+
+type PendingAction = Omit<PresetActionImport, 'tool'> & {
+  id: number;
+  tool?: number | typeof SKIP_ACTION;
+};
+
 const config = useYtpConfig();
 const dialog = useDialog();
 const { presets, findPreset, selectItems } = usePresetOptions();
+const { tools, loadTools, toolsError: importToolsError } = useToolbox();
 const action = useFormSubmit();
 
 const form = reactive<Omit<Preset, 'max_workers'> & { max_workers?: number }>({
@@ -345,23 +422,45 @@ const afterDownload = computed<PresetAction[]>({
 const importString = ref('');
 const selectedPreset = ref<string>('');
 const importInProgress = ref(false);
+const pendingActions = ref<PendingAction[]>([]);
 const showOptions = ref(false);
 const showCookies = ref(Boolean(props.preset.cookies));
 const cookiesPanelId = useId();
 const ytDlpOpt = ref<AutoCompleteOptions>([]);
 const cookiesDropzoneRef = ref<InstanceType<typeof TextDropzone> | null>(null);
+let nextPendingAction = 1;
 
 const editorFieldUi = {
   container: 'flex flex-col',
 };
 
 const importPresetItems = computed(() => selectItems.value);
+const importToolItems = computed(() => [
+  ...tools.value.map(({ id, name }) => ({ value: id, label: name })),
+  { value: SKIP_ACTION, label: t('presets.skipAction') },
+]);
+const toActions = (rows: readonly PendingAction[]) =>
+  normalizePresetActions({
+    after_download: rows.flatMap(({ tool, options }) =>
+      typeof tool === 'number' ? [{ tool, options }] : [],
+    ),
+  });
+const pendingResolved = computed(
+  () =>
+    pendingActions.value.length > 0 && pendingActions.value.every(({ tool }) => tool !== undefined),
+);
+const applyPendingActions = (): void => {
+  if (!pendingResolved.value) return;
+  form.actions = toActions(pendingActions.value);
+  pendingActions.value = [];
+};
 
 const dirtySource = computed(() => ({
   reference: props.reference ?? null,
   form: JSON.parse(JSON.stringify({ ...form, max_workers: maxWorkers.value })),
   importString: importString.value,
   selectedPreset: selectedPreset.value,
+  pendingActions: JSON.parse(JSON.stringify(pendingActions.value)),
 }));
 const { isDirty, markClean } = useDirtyState(dirtySource);
 
@@ -384,6 +483,7 @@ watch(
 
     importString.value = '';
     selectedPreset.value = '';
+    pendingActions.value = [];
     action.clear();
     nextTick(() => {
       markClean();
@@ -427,7 +527,8 @@ const hasFormContent = computed(() => {
     form.description ||
     form.priority !== 0 ||
     maxWorkers.value !== 0 ||
-    Boolean(form.actions?.after_download?.length),
+    Boolean(form.actions?.after_download?.length) ||
+    pendingActions.value.length > 0,
   );
 });
 
@@ -448,6 +549,10 @@ const formError = computed(() => {
     return t('common.validationNameRequired');
   }
 
+  if (pendingActions.value.length && !pendingResolved.value) {
+    return t('presets.resolveActions');
+  }
+
   if (
     presets.value.some(
       (item) => item.id !== props.reference && item.name === normalizePresetName(String(form.name)),
@@ -466,7 +571,8 @@ const formError = computed(() => {
 
   return '';
 });
-watch(formError, (value) => emitter('valid-change', !value), { immediate: true });
+const canSubmit = computed(() => !formError.value && !importInProgress.value);
+watch(canSubmit, (value) => emitter('valid-change', value), { immediate: true });
 
 const confirmImportOverwrite = async (): Promise<boolean> => {
   if (!hasFormContent.value) {
@@ -505,9 +611,13 @@ const convertOptions = async (args: string): Promise<Record<string, any> | null>
 };
 
 const checkInfo = async (): Promise<void> => {
-  action.clear();
-  if (formError.value) {
+  if (!canSubmit.value) {
     return;
+  }
+  action.clear();
+
+  if (pendingActions.value.length) {
+    applyPendingActions();
   }
 
   const normalizedName = normalizePresetName(String(form.name));
@@ -578,7 +688,16 @@ const importItem = async (): Promise<void> => {
       return;
     }
 
-    // Share strings use tool references that the importer cannot resolve yet.
+    let importedActions: PresetActionImport[] | null = null;
+    if (item.actions !== undefined) {
+      await loadTools();
+      importedActions = parsePresetActions(item.actions, item._version, tools.value);
+      if (importedActions === null) {
+        showActionError(t('errors.INVALID', { field: t('common.actions') }));
+        return;
+      }
+    }
+
     if (item.name) {
       form.name = normalizePresetName(item.name);
     }
@@ -599,6 +718,20 @@ const importItem = async (): Promise<void> => {
     }
     if (item.max_workers !== undefined) {
       form.max_workers = item.max_workers;
+    }
+
+    pendingActions.value = [];
+    if (importedActions !== null) {
+      const rows: PendingAction[] = importedActions.map((action) => ({
+        ...action,
+        id: nextPendingAction++,
+      }));
+      if (rows.some(({ tool }) => tool === undefined)) {
+        pendingActions.value = rows;
+        form.actions = {};
+      } else {
+        form.actions = toActions(rows);
+      }
     }
 
     importString.value = '';
@@ -646,6 +779,7 @@ const importExistingPreset = async (): Promise<void> => {
     form.priority = preset.priority ?? 0;
     form.max_workers = preset.max_workers ?? 0;
     form.actions = JSON.parse(JSON.stringify(preset.actions ?? {}));
+    pendingActions.value = [];
 
     await nextTick();
     selectedPreset.value = '';

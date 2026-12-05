@@ -15,7 +15,7 @@ from app.features.downloads.runtime.pool_manager import PoolManager
 from app.features.presets.schemas import Preset
 from app.features.presets.service import Presets
 from app.features.toolbox import service, tools
-from app.features.toolbox.definitions import Definition, Param
+from app.features.toolbox.definitions import DefinitionRequest, Param
 from app.features.toolbox.schemas import Extra, Job, Result, Submission
 from app.features.toolbox.service import Context, Toolbox, ToolboxError
 from app.features.toolbox.tests import REMUX_ID, patch_tool
@@ -223,7 +223,8 @@ async def test_large_queue(toolbox: Toolbox, source: Path, monkeypatch: pytest.M
 @pytest.mark.asyncio
 async def test_download_action_order(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tool = await toolbox.definitions.create(
-        Definition(
+        DefinitionRequest(
+            key="tool.subtitles",
             name="Subtitles",
             command=[sys.executable],
             output_extension=".srt",
@@ -301,6 +302,29 @@ async def test_download_action_order(toolbox: Toolbox, source: Path, monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("preset_id", [7, None])
+async def test_action_download_id(toolbox: Toolbox, monkeypatch: pytest.MonkeyPatch, preset_id: int | None) -> None:
+    item = ItemDTO(id="video", title="Video", url="https://example.org/video", folder="nested", filename="video.mp4")
+    preset = Preset(id=7, name="actions", actions={"after_download": [{"tool": REMUX_ID}]})
+    monkeypatch.setattr(Presets, "get_instance", lambda: SimpleNamespace(get=lambda _: preset))
+    submit = AsyncMock(return_value=Mock())
+    monkeypatch.setattr(toolbox, "submit", submit)
+
+    await toolbox.after_download(
+        Event(event=Events.ITEM_COMPLETED, data=item), "toolbox.after_download", preset_id=preset_id
+    )
+
+    if preset_id is None:
+        submit.assert_not_awaited()
+        return
+    submit.assert_awaited_once()
+    call = submit.await_args
+    assert call is not None
+    assert call.args[0].file == "nested/video.mp4"
+    assert call.args[0].record_id == item._id
+
+
+@pytest.mark.asyncio
 async def test_queued_missing(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch, terminal) -> None:
     entered, release = asyncio.Event(), asyncio.Event()
     calls = 0
@@ -349,7 +373,7 @@ async def test_second_tool(
     monkeypatch.setattr(tools, "which", lambda path: None if path == Path("ffmpeg") else which(path))
 
     definition = await toolbox.definitions.create(
-        Definition(name="Convert", command=[sys.executable], output_extension=".webm")
+        DefinitionRequest(key="tool.convert", name="Convert", command=[sys.executable], output_extension=".webm")
     )
     available = {item["id"]: item["available"] for item in await toolbox.tools()}
     assert available == {REMUX_ID: False, definition.id: True}

@@ -1,7 +1,6 @@
 # Custom Toolbox tools
 
-Toolbox runs commands on files from **Files** or **History**. A tool stores the command and settings.
-A job runs that tool on one file.
+Each Toolbox job runs a saved command on one file.
 
 > [!IMPORTANT]
 > Enable [authentication](authentication.md) and sign in to manage tools. With authentication disabled,
@@ -10,80 +9,97 @@ A job runs that tool on one file.
 > Commands run with YTPTube's permissions and inherit its environment. Only save definitions you
 > trust. Keep scripts and executables out of directories untrusted users can write to.
 
-## Create and run a tool
+## Extract the first audio track
 
-This example saves the first audio track as a FLAC file. The Docker image includes FFmpeg. For a
-native install, put FFmpeg on YTPTube's `PATH` or enter its full path in **Executable**.
+The Docker image includes FFmpeg. On a native install, add FFmpeg to YTPTube's `PATH` or use its full path.
 
 1. Open **Configuration > Toolbox** and select **Add**.
-2. Set **Name** to `Extract FLAC`, **Output extension** to `.flac`, and **Executable** to `ffmpeg`.
-3. Under **Args**, add `-i`, `{input}`, `-map`, `0:a:0`, `-c:a`, `flac`, and `{output}` in that order.
-   Add one row per argument. Select **Save**.
-4. In **Files** or **History**, choose **Toolbox** from the file's action menu. Select **Extract FLAC**
-   under **Operation**, then select **Start**.
-5. Open the job under **Tools > Jobs**. When it succeeds, select the filename under **Result** to download
-   it, or select **Files** to open its folder.
+2. Set **Name** to `Extract FLAC` and **Key** to `tool.extract.flac`.
+3. Set **Output extension** to `.flac` and **Executable** to `ffmpeg`.
+4. Under **Args**, add one row per argument: `-i`, `{input}`, `-map`, `0:a:0`, `-c:a`, `flac`, `{output}`.
+5. Select **Save**.
+6. In **Files** or **History**, select **Toolbox** from the file's action menu.
+7. Select **Extract FLAC** under **Operation** and select **Start**.
 
-A separate output stays next to the source. For example, `Interview.mp4` can produce `Interview.tool-2.flac`.
-Use **Cancel** in **Jobs** to stop a queued or running job. Editing or deleting a tool doesn't change
-queued jobs or remove files created by earlier jobs.
+Open **Tools > Jobs** to download the **Result** or open its folder with **Files**.
+Use **Cancel** to stop a queued or running job.
+The output goes next to the source. For example, `Interview.mp4` can produce `Interview.tool-2.flac`.
 
 ## Tool settings
 
 ### Command
 
-**Executable** accepts a name on YTPTube's `PATH`, an absolute path, or a path starting with `./` relative
-to `YTP_CONFIG_PATH`. For example, use `./extract-flac.sh` for a script in the configuration directory or
-`C:\Tools\ffmpeg.exe` for an executable on Windows.
+**Executable** accepts a name on YTPTube's `PATH`, an absolute path, or a `./` path relative to `YTP_CONFIG_PATH`.
 
-Toolbox passes **Args** in order without a shell. Put `{input}`, `{output}`, or a parameter placeholder
-such as `{param.COMPRESSION}` in its own row. Other arguments are passed as written. Toolbox doesn't
-expand `$VARIABLE` or interpret pipes and redirects.
+Toolbox passes **Args** without a shell. It does not expand `$VARIABLE` or interpret pipes and redirects.
+Put each placeholder, such as `{input}` or `{param.COMPRESSION}`, in its own row.
 
 ### Environment variables and parameters
 
-- **Environment variables** are fixed text values passed to every run. For example, enter `0` as the
-  value for `AUDIO_TRACK`.
-- **Parameters** have defaults and can be changed for a single job. Select **Boolean** for a switch,
-  **Number** for a number field, or **Choices** for a dropdown. To accept decimals, use a fractional
-  default. For a dropdown, add the choices and select a default.
-
-Jobs can change declared parameters, not the command or fixed environment. Parameters also pass their values as 
-environment variables with the same names. Boolean values are passed as `true` or `false`. Don't reuse a name across 
-the two sections or use these reserved names:
+**Environment variables** are fixed text values. **Parameters** have defaults that you can override per job.
+Use a fractional default for decimal numbers. For **Choices**, add the choices and select a default.
+Toolbox also passes parameters as environment variables, with Boolean values as `true` or `false`.
+Use distinct names and avoid these reserved variables:
 
 - `TB_IN`: Absolute path to the source file, also available as `{input}`.
-- `TB_OUT`: Absolute path where the command should write its result, also available as `{output}`.
+- `TB_OUT`: Absolute path for the output, also available as `{output}`. Unset with **No managed output**.
+- `TB_CONTEXT`: Path to [download context](#download-context).
+- `TB_DOWNLOAD_ID`: History ID, if the record exists.
+- `TB_PRESET`: Preset name, if the record has one.
 
-Write the result to the supplied output path, not the source. Write diagnostics to stderr to see them in the job log. 
-Don't put secrets in parameter values or stderr, both are saved with the job.
+Toolbox saves parameter values and stderr with the job. Keep secrets out of both.
 
-### Overwrite
+Toolbox appends the package directory for YTPTube's Python version to the command's `PYTHONPATH` if the directory exists.
+To replace that path or opt out, set `PYTHONPATH` under the tool's **Environment variables**. An empty value opts out.
 
-Enable **Allow overwriting the source** in the tool definition to show **Overwrite source** when
-starting a job. Turn the switch on to replace the source after a successful job, or off to keep it
-and save a separate file. If overwriting changes the extension, matching download history entries
-point to the new file.
+### Output files
+
+Write managed output to `TB_OUT`. Toolbox moves it to its final location after the command succeeds.
+If the command writes its own files or produces no file, select **No managed output**.
+
+Enable **Allow overwriting the source** to offer **Overwrite source** when starting a job.
+If the job overwrites the source with a different extension, Toolbox updates matching History entries.
+
+### Download context
+
+`TB_CONTEXT` is the absolute path to a temporary JSON file. Toolbox writes it at job start and removes it after the job.
+
+`record` holds the full saved History row for a job started from **History** or an after-download action.
+It is `null` if the job has no record ID or the row is missing. Keep the context out of logs. It can contain cookies.
+
+`sidecars` lists current related files, such as subtitles. Each path is relative to the source file's directory.
+
+```json
+{
+  "record": {
+    "id": "download-123",
+    "type": "done",
+    "url": "https://example.com/video",
+    "created_at": "2026-12-05T12:00:00+00:00",
+    "data": { "title": "Interview", "preset": "captions", "filename": "Interview.mp4" }
+  },
+  "sidecars": {
+    "subtitle": [{ "file": "Interview.es.srt", "lang": "es", "name": "SRT (1) - es" }]
+  }
+}
+```
 
 ## Examples
 
 ### Configurable FLAC compression
 
-Edit **Extract FLAC** and add a **Number** parameter named `COMPRESSION`. Set its default to `5`,
-minimum to `0`, and maximum to `12`. In **Args**, insert `-compression_level` and
-`{param.COMPRESSION}` as two rows immediately before `{output}`. The job form now has a **Compression**
-field.
+Add a **Number** parameter named `COMPRESSION` with default `5`, minimum `0`, and maximum `12`.
+Before `{output}`, add two argument rows: `-compression_level` and `{param.COMPRESSION}`.
 
 ### FFmpeg progress
 
-Add `-progress` and `pipe:1` as consecutive argument rows before `-i`. Toolbox reads FFmpeg's progress
-and estimates the percentage from the source duration. If the duration is unavailable or FFmpeg doesn't report progress, 
-the job runs without a percentage.
+Add `-progress` and `pipe:1` before `-i`, one argument per row.
+Toolbox shows a percentage when FFmpeg reports progress and the source duration is available.
 
 ### Shell wrapper
 
-On Linux, macOS, or in the YTPTube container, save this as `extract-flac.sh` in the directory set by
-`YTP_CONFIG_PATH` (`/config` by default in Docker). For desktop paths, see [Files and settings](native-builds.md#files-and-settings).
+On Linux, macOS, or in the container, save this as `extract-flac.sh` under `YTP_CONFIG_PATH`.
+The default is `/config` in Docker. See [native paths](native-builds.md#files-and-settings) for desktop installs.
 
 ```sh
 #!/bin/sh
@@ -94,26 +110,22 @@ exec ffmpeg -nostdin -hide_banner -loglevel error -n \
   -compression_level "$COMPRESSION" "$TB_OUT"
 ```
 
-Run `chmod +x extract-flac.sh` in that directory. In **Extract FLAC**, set **Executable** to
-`./extract-flac.sh`, clear **Args**, and add `AUDIO_TRACK=0` under **Environment variables** using
-`AUDIO_TRACK` as **Key** and `0` as **Value**. Add or keep the `COMPRESSION` parameter from the
-[compression example](#configurable-flac-compression).
-
-Set `AUDIO_TRACK` to `1` to extract the second audio track. Keep the quotes around paths so filenames
-with spaces work. `exec` replaces the script process with FFmpeg so Toolbox can stop it on cancellation.
+Run `chmod +x extract-flac.sh` in that directory. Set **Executable** to `./extract-flac.sh` and clear **Args**.
+Add the `AUDIO_TRACK` environment variable with value `0` for the first audio track or `1` for the second.
+Keep the `COMPRESSION` parameter from the [compression example](#configurable-flac-compression).
+`exec` lets Toolbox stop FFmpeg when you cancel the job.
 
 ## Copy and share tools
 
-Select **Add > Import from existing** to copy a saved or shipped tool. Give the copy a name and save
-it. The original tool isn't changed.
+Select **Add > Import from existing** to copy a saved or shipped tool. Enter a name and a unique key
+for the copy before saving.
 
-To copy a tool to another instance, choose **Actions > Export**. On the destination, open **Add**, paste
-the export into **Import string**, and select **Import**. This fills the form without saving it.
-Exports include fixed environment values. Check them for secrets before sharing.
+To share a custom tool, select **Actions > Export**. On the other instance, paste the export into **Import string**
+under **Add**, select **Import**, then save. Import requires a valid key and preserves it so presets can find the tool.
+Remove any secrets from the export before sharing it. It includes fixed environment values.
 
 ## Troubleshooting
 
 - **Tool unavailable:** Check the executable name or path on the YTPTube server. For scripts, check that the
   file is executable and that its interpreter is installed.
-- **Job failed:** Open **Log details** in the job. Check that the source contains the selected audio track
-  or that the script writes to `TB_OUT`.
+- **Job failed:** Open **Log details** in the job. If the tool uses a managed output, make sure it writes to `TB_OUT`.

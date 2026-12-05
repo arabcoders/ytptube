@@ -4,11 +4,12 @@ from typing import Any
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
 
 from app.features.core.deps import get_session
 from app.features.core.models import utcnow
 from app.features.toolbox.defaults import DEFAULT_TOOLS
-from app.features.toolbox.definitions import Definition, SavedDefinition
+from app.features.toolbox.definitions import DefinitionRequest, SavedDefinition
 from app.features.toolbox.models import ToolboxDefinitionModel, ToolboxJobModel
 from app.features.toolbox.schemas import Job
 
@@ -18,7 +19,9 @@ class DefinitionsRepository:
         async with get_session() as session:
             for definition in DEFAULT_TOOLS:
                 fields = definition.model_dump()
-                stmt = insert(ToolboxDefinitionModel).values(default_key=definition.default_key, **fields)
+                stmt = insert(ToolboxDefinitionModel).values(
+                    default_key=definition.default_key, key=f"tool.{definition.default_key}", **fields
+                )
                 await session.execute(
                     stmt.on_conflict_do_update(
                         index_elements=[ToolboxDefinitionModel.default_key],
@@ -60,14 +63,18 @@ class DefinitionsRepository:
             model = await session.get(ToolboxDefinitionModel, identifier)
             return SavedDefinition.model_validate(model, from_attributes=True) if model else None
 
-    async def create(self, definition: Definition) -> SavedDefinition:
+    async def create(self, definition: DefinitionRequest) -> SavedDefinition:
         async with get_session() as session:
             model = ToolboxDefinitionModel(**definition.model_dump())
             session.add(model)
-            await session.commit()
+            try:
+                await session.commit()
+            except IntegrityError as exc:
+                msg = f"Toolbox key '{definition.key}' already exists."
+                raise ValueError(msg) from exc
             return SavedDefinition.model_validate(model, from_attributes=True)
 
-    async def replace(self, identifier: int, definition: Definition) -> SavedDefinition | None:
+    async def replace(self, identifier: int, definition: DefinitionRequest) -> SavedDefinition | None:
         async with get_session() as session:
             model = await session.get(ToolboxDefinitionModel, identifier)
             if model is None:
@@ -75,8 +82,11 @@ class DefinitionsRepository:
             if model.default_key is not None:
                 msg = "Shipped tools cannot be edited."
                 raise ValueError(msg)
-            for key, value in definition.model_dump().items():
-                setattr(model, key, value)
+            if definition.key != model.key:
+                msg = "Toolbox keys cannot be changed."
+                raise ValueError(msg)
+            for field, value in definition.model_dump(exclude={"key"}).items():
+                setattr(model, field, value)
             await session.commit()
             return SavedDefinition.model_validate(model, from_attributes=True)
 

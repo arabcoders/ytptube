@@ -12,7 +12,7 @@ from aiohttp.web import Request
 from app.features.presets.repository import PresetsRepository
 from app.features.presets.router import presets_add, presets_get, presets_list, presets_patch, presets_update
 from app.features.presets.service import Presets
-from app.features.toolbox.definitions import Definition, Param
+from app.features.toolbox.definitions import DefinitionRequest, Param
 from app.features.toolbox.repository import DefinitionsRepository
 from app.library.config import Config
 from app.library.encoder import Encoder
@@ -163,7 +163,8 @@ class TestPresetRoutes:
     async def test_actions_roundtrip(self, repo: PresetsRepository, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(Config, "get_instance", lambda: Mock(disable_auth=True))
         tool = await DefinitionsRepository().create(
-            Definition(
+            DefinitionRequest(
+                key="tool.subtitles",
                 name="Subtitles",
                 output_extension=".srt",
                 command=["whisper"],
@@ -208,7 +209,7 @@ class TestPresetRoutes:
 
     async def test_invalid_actions(self, repo: PresetsRepository) -> None:
         tool = await DefinitionsRepository().create(
-            Definition(name="Subtitles", output_extension=".srt", command=["whisper"])
+            DefinitionRequest(key="tool.subtitles", name="Subtitles", output_extension=".srt", command=["whisper"])
         )
         request = MagicMock(spec=Request)
         encoder, notify = Encoder(), Mock()

@@ -1,12 +1,14 @@
 import asyncio
 import sqlite3
 from contextlib import closing
-from unittest.mock import AsyncMock
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
 from sqlalchemy.pool import StaticPool
 
+from app.features.toolbox.service import Toolbox
 from app.library import migrate
 from app.library.sqlite_store import SqliteStore
 from app.main import ROOT_PATH
@@ -126,6 +128,55 @@ async def test_database_bootstrap(tmp_path, no_auto_migration, empty):
                 await store.close()
         finally:
             SqliteStore._reset_singleton()
+
+
+@pytest.mark.asyncio
+async def test_toolbox_key_migration(tmp_path: Path, revision_store: SqliteStore) -> None:
+    directory = ROOT_PATH / "migrations"
+    revisions = sorted(migrate.load_migrations(directory), key=lambda migration: migration.get_version())
+    index = next(index for index, migration in enumerate(revisions) if migration.name == "add_toolbox_keys")
+    old = revisions[index - 1].get_version()
+    new = revisions[index].get_version()
+    database = str(tmp_path / "database.db")
+    await asyncio.wait_for(migrate.upgrade(database, directory, old), 10)
+
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "INSERT INTO toolbox_definitions (id, default_key, name, output_extension) VALUES (1, 'remux', 'Remux', '.mp4')"
+        )
+        db.execute(
+            "INSERT INTO toolbox_definitions (id, name, output_extension) VALUES (2, 'Captions', '.srt'), (9, 'Removed', '.srt')"
+        )
+        db.execute("UPDATE toolbox_definitions SET command = ? WHERE id = 2", ('["whisper"]',))
+        db.execute("DELETE FROM toolbox_definitions WHERE id = 9")
+
+    await asyncio.wait_for(migrate.upgrade(database, directory, new), 10)
+    with closing(sqlite3.connect(database)) as db, db:
+        rows = db.execute("SELECT id, key, output_extension FROM toolbox_definitions ORDER BY id").fetchall()
+        assert rows == [(1, None, ".mp4"), (2, None, ".srt")]
+        created = db.execute(
+            "INSERT INTO toolbox_definitions (key, name, command) VALUES ('tool.notify', 'Notify', ?) RETURNING id",
+            ('["notify"]',),
+        )
+        assert created.fetchone() == (10,)
+
+    config = Mock(config_path=str(tmp_path))
+    keys: list[str] = []
+    for _ in range(2):
+        toolbox = Toolbox(config)
+        try:
+            await asyncio.wait_for(toolbox.start(), 5)
+            shipped = await toolbox.definitions.get(1)
+            custom = await toolbox.definitions.get(2)
+            explicit = await toolbox.definitions.get(10)
+            assert shipped and shipped.key == "tool.remux"
+            assert custom and custom.output_extension == ".srt"
+            assert explicit and explicit.key == "tool.notify" and explicit.output_extension is None
+            keys.append(custom.key)
+        finally:
+            await asyncio.wait_for(toolbox.shutdown(), 5)
+    assert keys[0].startswith("tool.") and len(bytes.fromhex(keys[0].removeprefix("tool."))) == 16
+    assert keys[0] == keys[1]
 
 
 @pytest.mark.asyncio

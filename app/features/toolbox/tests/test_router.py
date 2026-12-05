@@ -39,6 +39,7 @@ async def test_tools_dispatch(http_api: HttpAPI) -> None:
     assert response.status == 200
     items = json.loads(response.text)["items"]
     assert {item["id"] for item in items} == {REMUX_ID}
+    assert items[0]["key"] == "tool.remux"
     assert all(item["available"] and item["options_schema"] for item in items)
     assert items[0]["options_schema"]["properties"] == {}
 
@@ -65,9 +66,16 @@ async def test_definitions_crud(http_api: HttpAPI, monkeypatch: pytest.MonkeyPat
         return response.status, json.loads(response.text) if response.text else {}
 
     spec = {"name": "Copy", "command": ["ffmpeg"], "env": {"MODE": "fixed"}, "output_extension": ".mkv"}
+    status, missing = await call(router.definitions_add, "POST", data=spec)
+    assert status == 400 and missing["detail"][0]["loc"] == ["key"]
+    assert (await call(router.definitions_add, "POST", data={**spec, "key": ""}))[0] == 400
+    key = "tool.copy.media"
+    spec["key"] = key
     status, created = await call(router.definitions_add, "POST", data=spec)
     identifier = created["id"]
     assert status == 201 and type(identifier) is int and identifier != REMUX_ID and not created["default"]
+    assert created["key"] == key
+    assert (await call(router.definitions_add, "POST", data=spec))[0] == 409
     assert (await call(router.definitions_add, "POST", data={**spec, "id": identifier}))[0] == 400
     assert (await call(router.definitions_add, "POST", data={**spec, "default": True}))[0] == 400
 
@@ -97,20 +105,32 @@ async def test_definitions_crud(http_api: HttpAPI, monkeypatch: pytest.MonkeyPat
     updated = {**spec, "name": "New name"}
     assert (await call(router.definitions_replace, "PUT", REMUX_ID, updated))[0] == 409
     assert (await call(router.definitions_delete, "DELETE", REMUX_ID))[0] == 409
+    keyless = {field: value for field, value in updated.items() if field != "key"}
+    status, missing = await call(router.definitions_replace, "PUT", identifier, keyless)
+    assert status == 400 and missing["detail"][0]["loc"] == ["key"]
     assert (await call(router.definitions_replace, "PUT", identifier, updated))[0] == 200
+    assert (await call(router.definitions_replace, "PUT", identifier, {**updated, "key": "tool.changed"}))[0] == 409
     status, item = await call(router.definitions_get, "GET", identifier)
-    assert status == 200 and item["name"] == "New name" and item["env"] == {"MODE": "fixed"}
+    assert status == 200 and item["name"] == "New name" and item["env"] == {"MODE": "fixed"} and item["key"] == key
     status, catalog = await call(router.tools_list, "GET")
     assert status == 200 and next(item for item in catalog["items"] if item["id"] == identifier)["name"] == "New name"
     assert (await call(router.definitions_delete, "DELETE", identifier))[0] == 204
     assert (await call(router.definitions_get, "GET", identifier))[0] == 404
-    status, copied = await call(router.definitions_add, "POST", data=spec)
-    assert status == 201 and copied["id"] != identifier
+    status, copied = await call(router.definitions_add, "POST", data={**spec, "key": "tool.second.copy"})
+    assert status == 201 and copied["id"] != identifier and copied["key"] == "tool.second.copy"
 
-    draft = {key: value for key, value in shipped.items() if key not in {"id", "default"}}
+    draft = {field: value for field, value in shipped.items() if field not in {"id", "key", "default"}}
+    draft["key"] = "tool.custom.copy"
     status, clone = await call(router.definitions_add, "POST", data=draft)
     assert status == 201 and not clone["default"] and clone["id"] != REMUX_ID
+    assert clone["key"] == "tool.custom.copy"
     assert clone["command"] == shipped["command"]
+
+    assert (await call(router.definitions_add, "POST", data={**spec, "output_extension": None}))[0] == 201
+    assert (
+        await call(router.definitions_add, "POST", data={**spec, "output_extension": None, "supports_overwrite": True})
+    )[0] == 400
+    assert (await call(router.definitions_add, "POST", data={**spec, "env": {"tb_context": "fixed"}}))[0] == 400
 
 
 @pytest.mark.asyncio

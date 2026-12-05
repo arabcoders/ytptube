@@ -27,3 +27,5 @@ class RepositoryDatabase:
     async def close(self) -> None:
         await self._repository.shutdown()
         await self._store.close()
+        DownloadsRepository._reset_singleton()
+        SqliteStore._reset_singleton()

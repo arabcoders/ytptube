@@ -124,10 +124,16 @@ const createJob = async (
   file: string,
   overwriteSource = true,
   options: ToolboxOptions = {},
+  recordId?: string,
 ): Promise<ToolboxJob> => {
   const response = await request('/api/toolbox/jobs', {
     method: 'POST',
-    body: JSON.stringify({ tool, file, extra: { overwrite_source: overwriteSource, options } }),
+    body: JSON.stringify({
+      tool,
+      file,
+      record_id: recordId,
+      extra: { overwrite_source: overwriteSource, options },
+    }),
     timeout: 20,
   });
   await ensure_api_success(response);

@@ -34,6 +34,7 @@ const job = (patch: Partial<ToolboxJob> = {}): ToolboxJob => ({
 });
 const tool: ToolboxTool = {
   id: 42,
+  key: 'tool.custom.copy',
   name: 'Custom copy',
   description: 'Copy all streams.',
   available: true,
@@ -217,15 +218,16 @@ describe('shared toolbox', () => {
     expect(requests).toHaveBeenCalledTimes(4);
   });
 
-  it('creates typed payload', async () => {
+  it.each([undefined, 'history-row'])('creates payload with record ID %s', async (recordId) => {
     const options = { enabled: false, count: 0, title: '', mode: 'copy', gain: null };
     const draft = { ...options, optional: undefined };
     const saved = job({ tool: tool.id, extra: { overwrite_source: false, options } });
     requests.mockResolvedValueOnce(response(saved, 202));
-    expect(await state.createJob(tool.id, saved.file, false, draft)).toEqual(saved);
+    expect(await state.createJob(tool.id, saved.file, false, draft, recordId)).toEqual(saved);
     expect(JSON.parse(String(requests.mock.calls[0]?.[1]?.body))).toEqual({
       tool: 42,
       file: saved.file,
+      ...(recordId ? { record_id: recordId } : {}),
       extra: { overwrite_source: false, options },
     });
     expect(state.jobs.value).toEqual([saved]);
