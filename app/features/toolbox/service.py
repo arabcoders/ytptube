@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from aiohttp import web
 
 LOG = logging.getLogger("toolbox")
-QUEUE_LIMIT = 16
 LOG_LIMIT = 16 * 1024
 RUN_TIMEOUT = 24 * 60 * 60
 SHUTDOWN_TIMEOUT = 30.0
@@ -248,9 +247,6 @@ class Toolbox:
             if self.closing or self.blocked or self.worker is None or self.worker.done():
                 msg = "Toolbox is unavailable."
                 raise ToolboxError(msg, "UNAVAILABLE", 503)
-            if len(self.pending) >= QUEUE_LIMIT:
-                msg = "The Toolbox queue is full."
-                raise ToolboxError(msg, "QUEUE_FULL", 429)
             definition = await self.definitions.get(data.tool)
             if definition is None:
                 msg = "Unknown Toolbox operation."

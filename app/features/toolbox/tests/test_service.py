@@ -182,39 +182,35 @@ def test_active_file(toolbox: Toolbox, source: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_bounded_queue(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch, terminal) -> None:
+async def test_large_queue(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch, terminal) -> None:
     entered, release = asyncio.Event(), asyncio.Event()
-    count = 0
+    started: list[int] = []
 
-    async def execute(_: Context) -> Result:
-        nonlocal count
-        count += 1
+    async def execute(ctx: Context) -> Result:
+        started.append(ctx.job.id)
         entered.set()
         await asyncio.wait_for(release.wait(), 5)
         return Result()
 
     patch_tool(monkeypatch, execute=execute)
-    first = await toolbox.submit(Submission(tool=REMUX_ID, file=source.name))
+    submission = Submission(tool=REMUX_ID, file=source.name)
+    first = await toolbox.submit(submission)
     try:
         await asyncio.wait_for(entered.wait(), 5)
-        waiting = [
-            await toolbox.submit(Submission(tool=REMUX_ID, file=source.name)) for _ in range(service.QUEUE_LIMIT)
-        ]
-        ids = [first.id, *(job.id for job in waiting)]
-        assert len(set(ids)) == len(ids) and ids == sorted(ids)
-        with pytest.raises(ToolboxError) as error:
-            await toolbox.submit(Submission(tool=REMUX_ID, file=source.name))
-        assert error.value.status == 429 and count == 1
+        async with asyncio.timeout(5):
+            waiting = [await toolbox.submit(submission) for _ in range(17)]
+        saved = await toolbox.repo.get(waiting[-1].id)
+        assert saved is not None and saved.status == "queued"
         with pytest.raises(ToolboxError) as error:
             await toolbox.delete(first.id)
         assert error.value.status == 409
         cancelled = await toolbox.cancel(waiting[0].id)
-        assert cancelled.status == "cancelled" and count == 1
+        assert cancelled.status == "cancelled" and started == [first.id]
         assert (await toolbox.cancel(waiting[0].id)).status == "cancelled"
         release.set()
         assert (await terminal(first.id)).status == "succeeded"
         assert (await terminal(waiting[-1].id)).status == "succeeded"
-        assert count == service.QUEUE_LIMIT
+        assert started == [first.id, *(job.id for job in waiting[1:])]
     finally:
         release.set()
 

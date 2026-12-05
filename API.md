@@ -3007,7 +3007,6 @@ with an appropriate HTTP status code.
 **Errors**:
 - `400 Bad Request` for invalid request data.
 - `404 Not Found` (`FILE_UNAVAILABLE`, `params.file`) if the source file is missing.
-- `429 Too Many Requests` if the job queue is full.
 - `503 Service Unavailable` if the tool or job runner is unavailable.
 
 ---
