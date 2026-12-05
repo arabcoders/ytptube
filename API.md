@@ -3122,7 +3122,8 @@ Binary image data with appropriate headers
       "cookies": "...",
       "cli": "--write-subs --embed-subs",
       "default": true,
-      "max_workers": 0
+      "max_workers": 0,
+      "actions": {}
     }
   ],
   "pagination": {
@@ -3161,7 +3162,13 @@ Binary image data with appropriate headers
   "cookies": "...",
   "cli": "--write-subs --embed-subs",
   "default": false,
-  "max_workers": 1
+  "max_workers": 1,
+  "actions": {
+    "after_download": [
+      { "tool": 12, "options": { "LANGUAGE": "es" } },
+      { "tool": 2, "options": {} }
+    ]
+  }
 }
 ```
 
@@ -3183,12 +3190,21 @@ Binary image data with appropriate headers
   "template": "%(title)s.%(ext)s",
   "cookies": "...",
   "cli": "--write-subs --embed-subs",
-  "max_workers": 1
+  "max_workers": 1,
+  "actions": {
+    "after_download": [
+      { "tool": 12, "options": { "LANGUAGE": "es" } },
+      { "tool": 2 }
+    ]
+  }
 }
 ```
 
 **Notes**:
 - `max_workers` is an optional integer from `0` to `1000`. Values above `0` cap concurrent downloads using this preset.
+- `actions` (optional): Defaults to `{}`. `after_download` is the only supported trigger. YTPTube queues its actions in array order.
+- `tool` (required for each action): Integer tool ID from [GET /api/toolbox/tools](#get-apitoolboxtools).
+- `options` (optional for each action): Parameter overrides from the tool's `options_schema`. Defaults to `{}`.
 
 **Response**:
 ```json
@@ -3201,7 +3217,13 @@ Binary image data with appropriate headers
   "cookies": "...",
   "cli": "--write-subs --embed-subs",
   "default": false,
-  "max_workers": 1
+  "max_workers": 1,
+  "actions": {
+    "after_download": [
+      { "tool": 12, "options": { "LANGUAGE": "es" } },
+      { "tool": 2, "options": {} }
+    ]
+  }
 }
 ```
 
@@ -3221,7 +3243,8 @@ Binary image data with appropriate headers
 {
   "description": "Updated description",
   "cli": "--write-subs --embed-subs --format best",
-  "max_workers": 0
+  "max_workers": 0,
+  "actions": {}
 }
 ```
 
@@ -3229,6 +3252,7 @@ Binary image data with appropriate headers
 - Only include fields you want to update
 - All fields are optional
 - Set `max_workers` to `0` to clear the preset limit.
+- If the body includes `actions`, it replaces the entire saved `actions` object. Use `{}` to clear it.
 - Default presets cannot be modified
 
 **Response**: Returns the updated preset object.
@@ -3255,12 +3279,14 @@ Binary image data with appropriate headers
   "template": "%(title)s.%(ext)s",
   "cookies": "...",
   "cli": "--write-subs --embed-subs",
-  "max_workers": 2
+  "max_workers": 2,
+  "actions": {}
 }
 ```
 
 **Notes**:
 - Set `max_workers` to `0` to clear the preset limit.
+- If the body omits `actions`, the saved actions stay in place. Use `{}` to clear them.
 - Default presets cannot be modified
 
 **Response**: Returns the updated preset object.

@@ -762,6 +762,7 @@ class TestDownloadFlow:
                 default=False,
                 priority=0,
                 max_workers=0,
+                actions={},
             )
             asyncio.run(Presets.get_instance().refresh_cache([preset]))
             return True
@@ -2784,6 +2785,47 @@ def requeue_manager(tmp_path: Path) -> DownloadQueue:
 
 
 class TestPoolManager:
+    @pytest.mark.parametrize(
+        ("status", "skipped", "cancelled", "dispatch"),
+        [
+            ("finished", False, False, True),
+            ("finished", True, False, False),
+            ("finished", False, True, False),
+            ("skip", False, False, False),
+            ("error", False, False, False),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_action_completion(
+        self,
+        requeue_manager: DownloadQueue,
+        monkeypatch: pytest.MonkeyPatch,
+        status: str,
+        skipped: bool,
+        cancelled: bool,
+        dispatch: bool,
+    ) -> None:
+        queue = requeue_manager
+        notify = Mock()
+        monkeypatch.setattr(queue.pool, "_notify", notify)
+        entry = Download(info=make_item())
+        entry.info.filename = "video.mp4"
+        entry.info.status = status
+        entry.info.download_skipped = skipped
+        entry.is_live = cancelled
+        monkeypatch.setattr(entry.info, "get_preset", lambda: SimpleNamespace(id=1))
+        monkeypatch.setattr(entry, "start", AsyncMock())
+        monkeypatch.setattr(entry, "close", AsyncMock())
+        monkeypatch.setattr(entry, "is_cancelled", lambda: cancelled)
+        await queue.queue.put(entry)
+
+        await asyncio.wait_for(queue.pool._download_file(entry.id, entry), 5)
+        calls = [call for call in notify.emit.call_args_list if call.args[0] == Events.DOWNLOAD_SUCCEEDED]
+        assert len(calls) == int(dispatch)
+        if dispatch:
+            assert calls[0].kwargs == {"data": entry.info, "preset_id": 1}
+            assert list(queue.done.items()) == [(entry.id, entry)]
+
     @pytest.mark.asyncio
     async def test_requeue_waiting(self, requeue_manager: DownloadQueue, monkeypatch: pytest.MonkeyPatch) -> None:
         queue = requeue_manager

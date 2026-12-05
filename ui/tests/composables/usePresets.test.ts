@@ -43,6 +43,7 @@ const mockPreset: Preset = {
   default: false,
   priority: 10,
   max_workers: 0,
+  actions: {},
 };
 
 const mockPagination: Pagination = {

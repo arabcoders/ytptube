@@ -10,8 +10,11 @@ from aiohttp import web
 from aiohttp.web import Request
 
 from app.features.presets.repository import PresetsRepository
-from app.features.presets.router import presets_add, presets_list, presets_patch
+from app.features.presets.router import presets_add, presets_get, presets_list, presets_patch, presets_update
 from app.features.presets.service import Presets
+from app.features.toolbox.definitions import Definition, Param
+from app.features.toolbox.repository import DefinitionsRepository
+from app.library.config import Config
 from app.library.encoder import Encoder
 from app.library.Services import Services
 from app.library.sqlite_store import SqliteStore
@@ -157,6 +160,69 @@ async def test_preset_cache_refresh(repo: PresetsRepository, monkeypatch: pytest
 
 @pytest.mark.asyncio
 class TestPresetRoutes:
+    async def test_actions_roundtrip(self, repo: PresetsRepository, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(Config, "get_instance", lambda: Mock(disable_auth=True))
+        tool = await DefinitionsRepository().create(
+            Definition(
+                name="Subtitles",
+                output_extension=".srt",
+                command=["whisper"],
+                params={"LANGUAGE": Param(default="auto", choices=["auto", "es"]), "FAST": Param(default=False)},
+            )
+        )
+        actions = {
+            "after_download": [
+                {"tool": tool.id, "options": {"LANGUAGE": "es", "FAST": True}},
+                {"tool": tool.id, "options": {}},
+            ]
+        }
+        request = MagicMock(spec=Request)
+        request.json = AsyncMock(return_value={"name": "Captions", "actions": actions})
+        encoder, notify = Encoder(), Mock()
+
+        response = await presets_add(request, encoder, notify, repo)
+        assert response.status == 200
+        created = json.loads(response.text)
+        assert created["actions"] == actions
+        request.match_info = {"id": str(created["id"])}
+
+        actions["after_download"].reverse()
+        request.json.return_value = {"name": "Renamed", "actions": actions}
+        assert (await presets_update(request, encoder, notify, repo)).status == 200
+        assert json.loads((await presets_get(request, encoder, repo)).text)["actions"] == actions
+
+        request.json.return_value = {"description": "Still editable"}
+        assert json.loads((await presets_patch(request, encoder, notify, repo)).text)["actions"] == actions
+        request.json.return_value = {
+            "actions": {
+                "after_download": [
+                    actions["after_download"][0],
+                    {"tool": tool.id, "options": {"LANGUAGE": "es", "FAST": 1}},
+                ]
+            }
+        }
+        assert (await presets_patch(request, encoder, notify, repo)).status == 400
+        request.json.return_value = {"actions": {}}
+        response = await presets_patch(request, encoder, notify, repo)
+        assert response.status == 200 and json.loads(response.text)["actions"] == {}
+
+    async def test_invalid_actions(self, repo: PresetsRepository) -> None:
+        tool = await DefinitionsRepository().create(
+            Definition(name="Subtitles", output_extension=".srt", command=["whisper"])
+        )
+        request = MagicMock(spec=Request)
+        encoder, notify = Encoder(), Mock()
+        for actions in (
+            {"before_download": []},
+            {"after_download": [{"tool": "1"}]},
+            {"after_download": [{"tool": tool.id + 1}]},
+            {"after_download": [{"tool": tool.id, "options": {"LANGUAGE": "es"}}]},
+            {"after_download": [{"tool": tool.id, "overwrite_source": True}]},
+        ):
+            request.json = AsyncMock(return_value={"name": "Captions", "actions": actions})
+            assert (await presets_add(request, encoder, notify, repo)).status == 400
+        assert await repo.get_by_name("captions") is None
+
     async def test_worker_limit_roundtrip(self, repo: PresetsRepository) -> None:
         notify = Mock()
         request = MagicMock(spec=Request)

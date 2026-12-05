@@ -33,6 +33,7 @@ class Events:
     ITEM_UPDATED: str = "item_updated"
     ITEM_PROGRESS: str = "item_progress"
     ITEM_COMPLETED: str = "item_completed"
+    DOWNLOAD_SUCCEEDED: str = "download_succeeded"
     ITEM_CANCELLED: str = "item_cancelled"
     ITEM_DELETED: str = "item_deleted"
     ITEM_BULK_DELETED: str = "item_bulk_deleted"

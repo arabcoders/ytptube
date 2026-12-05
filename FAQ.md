@@ -106,6 +106,14 @@ Set **Max concurrent downloads** on a preset. Use `0` or leave it blank for no p
 `YTP_MAX_WORKERS_FOR_<EXTRACTOR_NAME>` is deprecated and will be removed in future undetermined version, please migrate 
 to using **max concurrent downloads** field in preset add/edit form.
 
+## How do I run Toolbox tools after a download?
+
+Edit preset settings. Under **Actions > After download**, add the tools you want to run.
+Drag the rows to reorder them, or focus a row's reorder button and press the Up or Down arrow key. Save the preset.
+
+After a successful download, Toolbox runs the actions in the saved order on the completed file. Each action gets the
+same file, and automatic jobs save any output separately. Check **Tools > Jobs** for progress and results.
+
 # Filename trimming
 
 ## How do I prevent downloads from failing because the filename is too long?

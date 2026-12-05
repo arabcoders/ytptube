@@ -1,10 +1,11 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 Status = Literal["queued", "running", "succeeded", "skipped", "failed", "cancelled", "interrupted"]
 TERMINAL = frozenset({"succeeded", "skipped", "failed", "cancelled", "interrupted"})
+ToolId = Annotated[int, Field(strict=True, gt=0, lt=2**63)]
 
 
 class Extra(BaseModel):
@@ -17,7 +18,7 @@ class Extra(BaseModel):
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    tool: int = Field(gt=0, lt=2**63)
+    tool: ToolId
     file: str = Field(min_length=1, max_length=4096)
     extra: Extra = Field(default_factory=Extra)
 

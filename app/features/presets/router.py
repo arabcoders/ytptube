@@ -1,3 +1,5 @@
+import json
+from collections import Counter
 from typing import Any
 
 from aiohttp import web
@@ -7,7 +9,8 @@ from pydantic import ValidationError
 from app.features.core.schemas import CEAction, CEFeature, ConfigEvent, Pagination
 from app.features.core.utils import api_error_response, build_pagination, format_validation_errors, normalize_pagination
 from app.features.presets.repository import PresetsRepository
-from app.features.presets.schemas import Preset, PresetList, PresetPatch
+from app.features.presets.schemas import Preset, PresetActions, PresetList, PresetPatch, ToolAction
+from app.features.toolbox.repository import DefinitionsRepository
 from app.library.encoder import Encoder
 from app.library.Events import EventBus, Events
 from app.library.router import route
@@ -19,6 +22,46 @@ def _model(model: Any) -> Preset:
 
 def _serialize(model: Any) -> dict:
     return _model(model).model_dump()
+
+
+async def _actions_error(actions: PresetActions, current: PresetActions | None = None) -> Response | None:
+    def key(action: ToolAction) -> str:
+        return json.dumps(action.model_dump(), sort_keys=True)
+
+    tools = actions.get("after_download", [])
+    previous = [key(action) for action in (current or {}).get("after_download", [])]
+    keys = [key(action) for action in tools]
+    if keys == previous:
+        return None
+
+    repo = DefinitionsRepository()
+    retained = Counter(previous)
+    for index, (action, action_key) in enumerate(zip(tools, keys, strict=True)):
+        if retained[action_key]:
+            retained[action_key] -= 1
+            continue
+        params = {"tool": action.tool, "position": index + 1}
+        if (definition := await repo.get(action.tool)) is None:
+            return api_error_response(
+                f"Action {index + 1} uses a Toolbox tool that does not exist.",
+                code="VALIDATION_FAILED",
+                status=400,
+                params=params,
+            )
+        try:
+            definition.options().model_validate(action.options)
+        except ValidationError as exc:
+            detail = format_validation_errors(exc)
+            for error in detail:
+                error["loc"] = ["actions", "after_download", index, "options", *error["loc"]]
+            return api_error_response(
+                f"Action {index + 1} has invalid Toolbox parameters.",
+                code="VALIDATION_FAILED",
+                status=400,
+                params=params,
+                detail=detail,
+            )
+    return None
 
 
 @route("GET", "api/presets/", "presets")
@@ -97,6 +140,9 @@ async def presets_add(request: Request, encoder: Encoder, notify: EventBus, repo
     payload.pop("id", None)
     payload["default"] = False
 
+    if error := await _actions_error(item.actions):
+        return error
+
     try:
         saved = _serialize(await repo.create(payload))
     except ValueError as exc:
@@ -170,6 +216,8 @@ async def presets_patch(request: Request, encoder: Encoder, notify: EventBus, re
 
     payload = validated.model_dump(exclude_unset=True)
     payload.pop("default", None)
+    if "actions" in payload and (error := await _actions_error(validated.actions, _model(model).actions)):
+        return error
     updated = _serialize(await repo.update(model.id, payload))
     notify.emit(
         Events.CONFIG_UPDATE,
@@ -234,6 +282,8 @@ async def presets_update(request: Request, encoder: Encoder, notify: EventBus, r
     payload = validated.model_dump(exclude_unset=True)
     payload.pop("default", None)
     payload.pop("id", None)
+    if "actions" in payload and (error := await _actions_error(validated.actions, _model(model).actions)):
+        return error
     updated = _serialize(await repo.update(model.id, payload))
     notify.emit(
         Events.CONFIG_UPDATE,

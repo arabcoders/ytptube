@@ -42,6 +42,7 @@ const buildPreset = (name: string, isDefault: boolean): Preset => ({
   cli: '',
   priority: 0,
   max_workers: 0,
+  actions: {},
 });
 
 const setConfigStore = (presets: Preset[]) => {

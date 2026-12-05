@@ -56,6 +56,37 @@
       "default": 0,
       "minimum": 0,
       "maximum": 1000
+    },
+    "actions": {
+      "type": "object",
+      "description": "Toolbox actions grouped by when they run.",
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "after_download": {
+          "type": "array",
+          "description": "Toolbox actions in the order they run after a successful download.",
+          "items": {
+            "type": "object",
+            "required": ["tool"],
+            "additionalProperties": false,
+            "properties": {
+              "tool": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Saved Toolbox tool ID."
+              },
+              "options": {
+                "type": "object",
+                "default": {},
+                "additionalProperties": {
+                  "type": ["string", "number", "boolean"]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "required": [

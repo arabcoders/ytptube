@@ -1061,7 +1061,14 @@
     "priority": "Priorité : {priority}",
     "maxWorkers": "Nombre maximal de téléchargements simultanés",
     "maxWorkersDesc": "0 désactive la limite du préréglage.",
-    "info1": "Lorsque vous exportez un préréglage, il n'inclut pas le contenu du champ cookies pour des raisons de sécurité. Cependant, certaines options CLI pourraient contenir des données sensibles comme un nom d'utilisateur ou un mot de passe. Retirez-les avant de partager votre préréglage."
+    "info1": "Lorsque vous exportez un préréglage, il n'inclut pas le contenu du champ cookies pour des raisons de sécurité. Cependant, certaines options CLI pourraient contenir des données sensibles comme un nom d'utilisateur ou un mot de passe. Retirez-les avant de partager votre préréglage.",
+    "afterDownload": "Après le téléchargement",
+    "afterDownloadDesc": "Les actions s'exécutent dans l'ordre une fois le téléchargement terminé.",
+    "missingTool": "Outil manquant (ID {id})",
+    "toolUnavailable": "{name} n'est pas disponible.",
+    "reorderAction": "Réordonner l'action {position}",
+    "reorderHint": "Faites glisser pour réordonner, ou utilisez les flèches haut et bas.",
+    "useToolDefault": "Utiliser la valeur par défaut de l'outil"
   },
   "customFields": {
     "description": "Ajouter des champs personnalisés au formulaire de téléchargement.",

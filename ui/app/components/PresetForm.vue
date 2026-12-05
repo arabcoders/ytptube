@@ -271,6 +271,10 @@
       </UFormField>
     </div>
 
+    <div class="ytp-card-padded-lg">
+      <PresetActions v-model="afterDownload" :disabled="addInProgress" />
+    </div>
+
     <UModal
       v-if="showOptions"
       v-model:open="showOptions"
@@ -290,13 +294,14 @@
 </template>
 
 <script setup lang="ts">
+import PresetActions from '~/components/PresetActions.vue';
 import TextareaAutocomplete from '~/components/TextareaAutocomplete.vue';
 import TextDropzone from '~/components/TextDropzone.vue';
 import type { ImportedItem } from '~/types';
 import type { AutoCompleteOptions } from '~/types/autocomplete';
-import type { Preset } from '~/types/presets';
+import type { Preset, PresetAction } from '~/types/presets';
 import { normalizePresetName } from '~/utils';
-import { isPresetWorkerLimit, MAX_PRESET_WORKERS } from '~/utils/presets';
+import { isPresetWorkerLimit, MAX_PRESET_WORKERS, normalizePresetActions } from '~/utils/presets';
 
 const { t } = useI18n();
 
@@ -325,10 +330,17 @@ const form = reactive<Omit<Preset, 'max_workers'> & { max_workers?: number }>({
   cli: '',
   default: false,
   priority: 0,
+  actions: {},
   ...JSON.parse(JSON.stringify(props.preset || {})),
   max_workers: props.preset.max_workers ?? 0,
 });
 const maxWorkers = computed(() => form.max_workers ?? 0);
+const afterDownload = computed<PresetAction[]>({
+  get: () => form.actions?.after_download ?? [],
+  set: (value) => {
+    form.actions = { ...(form.actions ?? {}), after_download: value };
+  },
+});
 
 const importString = ref('');
 const selectedPreset = ref<string>('');
@@ -365,6 +377,7 @@ watch(
       cli: '',
       default: false,
       priority: 0,
+      actions: {},
       ...JSON.parse(JSON.stringify(value || {})),
       max_workers: value.max_workers ?? 0,
     });
@@ -413,7 +426,8 @@ const hasFormContent = computed(() => {
     form.cookies ||
     form.description ||
     form.priority !== 0 ||
-    maxWorkers.value !== 0,
+    maxWorkers.value !== 0 ||
+    Boolean(form.actions?.after_download?.length),
   );
 });
 
@@ -512,7 +526,13 @@ const checkInfo = async (): Promise<void> => {
     form.cli = form.cli.trim();
   }
 
-  const copy: Preset = JSON.parse(JSON.stringify({ ...form, max_workers: maxWorkers.value }));
+  const copy: Preset = JSON.parse(
+    JSON.stringify({
+      ...form,
+      max_workers: maxWorkers.value,
+      actions: normalizePresetActions(form.actions),
+    }),
+  );
   for (const key in copy) {
     const value = copy[key as keyof Preset];
     if (typeof value === 'string') {
@@ -558,6 +578,7 @@ const importItem = async (): Promise<void> => {
       return;
     }
 
+    // Share strings use tool references that the importer cannot resolve yet.
     if (item.name) {
       form.name = normalizePresetName(item.name);
     }
@@ -624,6 +645,7 @@ const importExistingPreset = async (): Promise<void> => {
     form.description = preset.description || '';
     form.priority = preset.priority ?? 0;
     form.max_workers = preset.max_workers ?? 0;
+    form.actions = JSON.parse(JSON.stringify(preset.actions ?? {}));
 
     await nextTick();
     selectedPreset.value = '';

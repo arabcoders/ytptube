@@ -1061,7 +1061,14 @@
     "priority": "Priority: {priority}",
     "maxWorkers": "Max concurrent downloads",
     "maxWorkersDesc": "0 means no preset limit.",
-    "info1": "When you export preset, it doesn't include the cookies field contents for security reasons. However, there are some CLI options that could contain sensitive data like username or password. Remove them before sharing your preset."
+    "info1": "When you export preset, it doesn't include the cookies field contents for security reasons. However, there are some CLI options that could contain sensitive data like username or password. Remove them before sharing your preset.",
+    "afterDownload": "After download",
+    "afterDownloadDesc": "Actions run in order after the download completes.",
+    "missingTool": "Missing tool (ID {id})",
+    "toolUnavailable": "{name} is unavailable.",
+    "reorderAction": "Reorder action {position}",
+    "reorderHint": "Drag to reorder, or use the up and down arrow keys.",
+    "useToolDefault": "Use tool default"
   },
   "customFields": {
     "description": "Add custom fields to the download form.",

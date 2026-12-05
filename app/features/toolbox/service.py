@@ -13,12 +13,15 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from app.features.core.models import utcnow
+from app.features.presets.service import Presets
 from app.features.streaming import utils as process
 from app.features.streaming.library.ffprobe import ffprobe
 from app.features.streaming.types import FFProbeError
 from app.features.toolbox.repository import DefinitionsRepository, ToolboxRepository
-from app.features.toolbox.schemas import TERMINAL, Job, Result, Status, Submission
+from app.features.toolbox.schemas import TERMINAL, Extra, Job, Result, Status, Submission
 from app.features.toolbox.tools import Tool, configured
 from app.library.config import Config
 from app.library.Events import EventBus, Events
@@ -27,6 +30,9 @@ from app.library.Utils import get_file
 
 if TYPE_CHECKING:
     from aiohttp import web
+
+    from app.features.downloads.items import ItemDTO
+    from app.library.Events import Event
 
 LOG = logging.getLogger("toolbox")
 LOG_LIMIT = 16 * 1024
@@ -194,9 +200,38 @@ class Toolbox:
         await self.definitions.seed()
         await self.repo.interrupt()
         self.worker = asyncio.create_task(self.work(), name="toolbox")
+        EventBus.get_instance().subscribe(Events.DOWNLOAD_SUCCEEDED, self.after_download, "toolbox.after_download")
 
     def emit(self, job: Job) -> None:
         EventBus.get_instance().emit(Events.TOOLBOX_JOB, data=job.model_dump(mode="json"))
+
+    async def after_download(self, event: Event, _: str, *, preset_id: int) -> None:
+        preset = Presets.get_instance().get(preset_id)
+        item: ItemDTO = event.data
+        if not preset or not (actions := preset.actions.get("after_download")) or not item.filename:
+            return
+
+        file = (Path(item.folder or "") / item.filename).as_posix()
+        for action in actions:
+            try:
+                await self.submit(
+                    Submission(tool=action.tool, file=file, extra=Extra(overwrite_source=False, options=action.options))
+                )
+            except ToolboxError as exc:
+                reason = str(exc)
+            except ValidationError:
+                reason = "The tool parameters are no longer valid."
+            except Exception:
+                LOG.exception("Could not queue tool %s for download %s.", action.tool, item._id)
+                reason = "See the server log."
+            else:
+                continue
+            EventBus.get_instance().emit(
+                Events.LOG_WARNING,
+                data={"download_id": item._id, "tool": action.tool},
+                title="Toolbox Action Not Queued",
+                message=f"Could not queue tool {action.tool} for '{item.title}'. {reason}",
+            )
 
     async def tools(self) -> list[dict]:
         items = []
@@ -380,6 +415,7 @@ class Toolbox:
         return await tool.execute(ctx)
 
     async def shutdown(self, _: web.Application | None = None) -> None:
+        EventBus.get_instance().unsubscribe(Events.DOWNLOAD_SUCCEEDED, "toolbox.after_download")
         async with self.lock:
             self.closing = True
             self.wake.set()

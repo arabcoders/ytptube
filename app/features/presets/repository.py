@@ -48,6 +48,7 @@ def _payload_data(payload: PresetModel | dict[str, Any]) -> dict[str, Any]:
         "default": payload.default,
         "priority": payload.priority,
         "max_workers": payload.max_workers,
+        "actions": payload.actions if payload.actions is not None else {},
         "created_at": payload.created_at,
         "updated_at": payload.updated_at,
     }

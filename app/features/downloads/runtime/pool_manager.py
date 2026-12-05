@@ -221,6 +221,8 @@ class PoolManager:
         if not entry.info.auto_start or id in self._active:
             return
 
+        preset = entry.info.get_preset()
+        preset_id = preset.id if preset else None
         filePath: str = calc_download_path(base_path=self.config.download_path, folder=entry.info.folder)
         LOG.info(
             "Started download for '%s' to '%s'.",
@@ -306,6 +308,12 @@ class PoolManager:
             )
             if requeue:
                 await self.queue.finish_requeue(entry, keep_history=True)
+            if (
+                finished
+                and preset_id is not None
+                and not (requeue or entry.is_cancelled() or entry.info.download_skipped)
+            ):
+                self._notify.emit(Events.DOWNLOAD_SUCCEEDED, data=entry.info, preset_id=preset_id)
         else:
             LOG.warning(
                 "Completed download '%s' was not found in the queue.",
