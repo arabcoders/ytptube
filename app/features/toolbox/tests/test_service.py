@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -9,13 +10,17 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError
 
+from app.features.downloads.items import ItemDTO
+from app.features.downloads.runtime.pool_manager import PoolManager
+from app.features.presets.schemas import Preset
+from app.features.presets.service import Presets
 from app.features.toolbox import service, tools
-from app.features.toolbox.definitions import Definition
+from app.features.toolbox.definitions import DefinitionRequest, Param
 from app.features.toolbox.schemas import Extra, Job, Result, Submission
 from app.features.toolbox.service import Context, Toolbox, ToolboxError
 from app.features.toolbox.tests import REMUX_ID, patch_tool
+from app.library.Events import Event, EventBus, Events
 from app.library.Services import Services
-from app.library.Events import EventBus, Events
 
 
 @pytest.mark.asyncio
@@ -182,41 +187,141 @@ def test_active_file(toolbox: Toolbox, source: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_bounded_queue(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch, terminal) -> None:
+async def test_large_queue(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch, terminal) -> None:
     entered, release = asyncio.Event(), asyncio.Event()
-    count = 0
+    started: list[int] = []
 
-    async def execute(_: Context) -> Result:
-        nonlocal count
-        count += 1
+    async def execute(ctx: Context) -> Result:
+        started.append(ctx.job.id)
         entered.set()
         await asyncio.wait_for(release.wait(), 5)
         return Result()
 
     patch_tool(monkeypatch, execute=execute)
-    first = await toolbox.submit(Submission(tool=REMUX_ID, file=source.name))
+    submission = Submission(tool=REMUX_ID, file=source.name)
+    first = await toolbox.submit(submission)
     try:
         await asyncio.wait_for(entered.wait(), 5)
-        waiting = [
-            await toolbox.submit(Submission(tool=REMUX_ID, file=source.name)) for _ in range(service.QUEUE_LIMIT)
-        ]
-        ids = [first.id, *(job.id for job in waiting)]
-        assert len(set(ids)) == len(ids) and ids == sorted(ids)
-        with pytest.raises(ToolboxError) as error:
-            await toolbox.submit(Submission(tool=REMUX_ID, file=source.name))
-        assert error.value.status == 429 and count == 1
+        async with asyncio.timeout(5):
+            waiting = [await toolbox.submit(submission) for _ in range(17)]
+        saved = await toolbox.repo.get(waiting[-1].id)
+        assert saved is not None and saved.status == "queued"
         with pytest.raises(ToolboxError) as error:
             await toolbox.delete(first.id)
         assert error.value.status == 409
         cancelled = await toolbox.cancel(waiting[0].id)
-        assert cancelled.status == "cancelled" and count == 1
+        assert cancelled.status == "cancelled" and started == [first.id]
         assert (await toolbox.cancel(waiting[0].id)).status == "cancelled"
         release.set()
         assert (await terminal(first.id)).status == "succeeded"
         assert (await terminal(waiting[-1].id)).status == "succeeded"
-        assert count == service.QUEUE_LIMIT
+        assert started == [first.id, *(job.id for job in waiting[1:])]
     finally:
         release.set()
+
+
+@pytest.mark.asyncio
+async def test_download_action_order(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = await toolbox.definitions.create(
+        DefinitionRequest(
+            key="tool.subtitles",
+            name="Subtitles",
+            command=[sys.executable],
+            output_extension=".srt",
+            supports_overwrite=True,
+            params={"LANGUAGE": Param(default="es", choices=["es", "en"])},
+        )
+    )
+    preset = Preset(
+        id=9,
+        name="captions",
+        actions={
+            "after_download": [
+                {"tool": tool.id},
+                {"tool": tool.id + 1},
+                {"tool": tool.id, "options": {"LANGUAGE": "en"}},
+            ]
+        },
+    )
+    lookup = Mock(return_value=preset)
+    monkeypatch.setattr(Presets, "get_instance", lambda: SimpleNamespace(get=lookup))
+    info = ItemDTO(id="video", title="Video", url="https://example.org/video", folder="nested", preset=preset.name)
+    media = source.parent / info.folder / source.name
+    media.parent.mkdir()
+    source.rename(media)
+    info.filename = media.name
+    info.status = "finished"
+    entry = Mock(id=info._id, info=info, is_live=False)
+    entry.start, entry.close = AsyncMock(), AsyncMock()
+    entry.is_cancelled.return_value = False
+    queue = Mock(queue=Mock(exists=AsyncMock(return_value=True), delete=AsyncMock()), done=Mock(put=AsyncMock()))
+    toolbox.config.max_workers = 1
+    pool = PoolManager(queue=queue, config=toolbox.config)
+    release, completed = asyncio.Event(), asyncio.Event()
+    ran: list[tuple[str, bool, str]] = []
+
+    async def execute(ctx: Context) -> Result:
+        ran.append((ctx.job.file, ctx.job.extra.overwrite_source, ctx.job.extra.options["LANGUAGE"]))
+        await asyncio.wait_for(release.wait(), 5)
+        if len(ran) == 1:
+            msg = "Transcription did not finish."
+            raise ValueError(msg)
+        return Result()
+
+    configure = service.configured
+    monkeypatch.setattr(service, "configured", lambda spec, path: replace(configure(spec, path), execute=execute))
+    events = EventBus.get_instance()
+    queued: list[int] = []
+    warnings: list[dict] = []
+
+    def emit(job: Job) -> None:
+        if job.status == "queued":
+            queued.append(job.id)
+        if job.status == "succeeded":
+            completed.set()
+
+    async def warn(event: Event, _name: str) -> None:
+        warnings.append(event.data)
+
+    monkeypatch.setattr(toolbox, "emit", emit)
+    events.subscribe(Events.LOG_WARNING, warn, "test_download_action_order")
+    try:
+        await asyncio.wait_for(pool._download_file(entry.id, entry), 5)
+        queue.done.put.assert_awaited_once_with(entry)
+        assert info.status == "finished"
+        lookup.assert_any_call(preset.name)
+        release.set()
+        await asyncio.wait_for(completed.wait(), 5)
+        assert ran == [(f"nested/{media.name}", False, "es"), (f"nested/{media.name}", False, "en")]
+        assert warnings == [{"download_id": info._id, "tool": tool.id + 1}]
+        assert (await toolbox.get(queued[0])).status == "failed"
+        assert (await toolbox.get(queued[1])).status == "succeeded"
+    finally:
+        release.set()
+        events.unsubscribe(Events.LOG_WARNING, "test_download_action_order")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset_id", [7, None])
+async def test_action_download_id(toolbox: Toolbox, monkeypatch: pytest.MonkeyPatch, preset_id: int | None) -> None:
+    item = ItemDTO(id="video", title="Video", url="https://example.org/video", folder="nested", filename="video.mp4")
+    preset = Preset(id=7, name="actions", actions={"after_download": [{"tool": REMUX_ID}]})
+    monkeypatch.setattr(Presets, "get_instance", lambda: SimpleNamespace(get=lambda _: preset))
+    submit = AsyncMock(return_value=Mock())
+    monkeypatch.setattr(toolbox, "submit", submit)
+
+    await toolbox.after_download(
+        Event(event=Events.ITEM_COMPLETED, data=item), "toolbox.after_download", preset_id=preset_id
+    )
+
+    if preset_id is None:
+        submit.assert_not_awaited()
+        return
+    submit.assert_awaited_once()
+    call = submit.await_args
+    assert call is not None
+    assert call.args[0].file == "nested/video.mp4"
+    assert call.args[0].record_id == item._id
 
 
 @pytest.mark.asyncio
@@ -268,7 +373,7 @@ async def test_second_tool(
     monkeypatch.setattr(tools, "which", lambda path: None if path == Path("ffmpeg") else which(path))
 
     definition = await toolbox.definitions.create(
-        Definition(name="Convert", command=[sys.executable], output_extension=".webm")
+        DefinitionRequest(key="tool.convert", name="Convert", command=[sys.executable], output_extension=".webm")
     )
     available = {item["id"]: item["available"] for item in await toolbox.tools()}
     assert available == {REMUX_ID: False, definition.id: True}

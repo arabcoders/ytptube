@@ -388,7 +388,9 @@ import type { Preset } from '~/types/presets';
 import { useDialog } from '~/composables/useDialog';
 import { useExpandableMeta } from '~/composables/useExpandableMeta';
 import { useConfirm } from '~/composables/useConfirm';
+import { useNotification } from '~/composables/useNotification';
 import { usePageShell } from '~/composables/usePageShell';
+import { useToolbox } from '~/composables/useToolbox';
 const { t } = useI18n();
 
 type PresetWithUI = Preset & { raw?: boolean; toggle_description?: boolean };
@@ -397,6 +399,8 @@ const presetsStore = usePresets();
 const config = useYtpConfig();
 const box = useConfirm();
 const editor = usePresetEditor();
+const { tools, loadTools, toolsError } = useToolbox();
+const notification = useNotification();
 const editorValid = ref(false);
 const pageShell = usePageShell('presets');
 const route = useRoute();
@@ -452,7 +456,7 @@ const itemActionGroups = (item: Preset): DropdownMenuItem[][] => [
     {
       label: t('common.exportItem'),
       icon: 'i-lucide-file-up',
-      onSelect: () => copyText(exportPreset(item)),
+      onSelect: () => void exportItem(item),
     },
   ],
   [
@@ -464,6 +468,20 @@ const itemActionGroups = (item: Preset): DropdownMenuItem[][] => [
     },
   ],
 ];
+
+const exportItem = async (item: Preset): Promise<void> => {
+  if (item.actions?.after_download?.length) {
+    await loadTools();
+    if (toolsError.value) return;
+  }
+
+  const exported = exportPreset(item, tools.value);
+  if (typeof exported === 'string') {
+    copyText(exported);
+    return;
+  }
+  notification.error(t('presets.missingTool', { id: exported.missing }));
+};
 
 const syncPageQuery = async (pageNumber: number): Promise<void> => {
   const totalPages = paging.value.total_pages;

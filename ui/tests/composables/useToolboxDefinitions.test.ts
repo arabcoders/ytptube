@@ -9,7 +9,8 @@ import {
   makeToolboxDraft,
 } from '~/utils/toolboxDefinitions';
 
-const draft: ToolboxDefinitionInput = {
+const draft = {
+  key: 'tool.copy.media',
   name: 'Copy media',
   description: '',
   output_extension: '.mkv',
@@ -22,9 +23,15 @@ const draft: ToolboxDefinitionInput = {
     ratio: { default: 0.5, min: 0.25 },
     mode: { default: '', choices: [' spaced ', ''] },
   },
+} satisfies ToolboxDefinitionInput;
+const custom: ToolboxDefinition = { ...draft, key: 'tool.copy.media', id: 42, default: false };
+const builtIn: ToolboxDefinition = {
+  ...draft,
+  key: 'tool.shipped.tool',
+  name: 'Shipped tool',
+  id: 2,
+  default: true,
 };
-const custom: ToolboxDefinition = { ...draft, id: 42, default: false };
-const builtIn: ToolboxDefinition = { ...draft, name: 'Shipped tool', id: 2, default: true };
 
 describe('toolbox import and export', () => {
   it('round trips command defaults', () => {
@@ -38,6 +45,18 @@ describe('toolbox import and export', () => {
     const imported = importToolboxDefinition(` ${exported} `);
     expect(imported).toEqual(draft);
     expect(buildToolboxDefinition(makeToolboxDraft(imported))).toEqual({ value: draft });
+  });
+
+  it('rejects keyless imports', () => {
+    const legacy = { ...draft, _type: 'toolbox_definition', _version: '1.0' };
+    Reflect.deleteProperty(legacy, 'key');
+    expect(importToolboxDefinition(utils.encode(legacy))).toBeNull();
+  });
+
+  it('rejects keyless exports', () => {
+    const legacy = { ...custom };
+    Reflect.deleteProperty(legacy, 'key');
+    expect(exportToolboxDefinition(legacy)).toBeNull();
   });
 
   it('rejects wrong payload shapes', () => {
@@ -112,6 +131,32 @@ describe('toolbox definition draft', () => {
       duplicate: { key: 'enabled', field: 'params.1.name' },
     });
   });
+
+  it('supports unmanaged output', () => {
+    const form = makeToolboxDraft({
+      ...draft,
+      output_extension: null,
+      supports_overwrite: true,
+      command: ['program', '{input}'],
+    });
+    expect(form.output_extension).toBeNull();
+    expect(form.supports_overwrite).toBe(false);
+    expect(buildToolboxDefinition(form).value).toMatchObject({
+      key: 'tool.copy.media',
+      output_extension: null,
+      supports_overwrite: false,
+    });
+  });
+
+  it('validates tool keys', () => {
+    const form = makeToolboxDraft();
+    expect(form.key).toBe('');
+    expect(buildToolboxDefinition(form)).toEqual({ invalidKey: 'REQUIRED' });
+    form.key = 'not a key';
+    expect(buildToolboxDefinition(form)).toEqual({ invalidKey: 'INVALID' });
+    form.key = 'tool.extract.flac';
+    expect(buildToolboxDefinition(form).value?.key).toBe(form.key);
+  });
 });
 
 describe('toolbox definition requests', () => {
@@ -130,6 +175,7 @@ describe('toolbox definition requests', () => {
     requests.mockResolvedValueOnce(Response.json(custom, { status: 201 }));
     const form = makeToolboxDraft(await api.get(builtIn.id));
     form.name = draft.name;
+    form.key = 'tool.copy.media';
     const copy = buildToolboxDefinition(form);
     expect(copy.value).toEqual(draft);
     expect(await api.save(copy.value!)).toEqual(custom);

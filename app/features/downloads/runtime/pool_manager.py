@@ -221,6 +221,8 @@ class PoolManager:
         if not entry.info.auto_start or id in self._active:
             return
 
+        preset = entry.info.get_preset()
+        preset_id = preset.id if preset else None
         filePath: str = calc_download_path(base_path=self.config.download_path, folder=entry.info.folder)
         LOG.info(
             "Started download for '%s' to '%s'.",
@@ -284,7 +286,8 @@ class PoolManager:
             nTitle: str | None = None
             nMessage: str | None = None
             keep_file = finished and (entry.is_live or requeue)
-            if not keep_file and entry.is_cancelled() is True:
+            cancelled = not keep_file and entry.is_cancelled() is True
+            if cancelled:
                 nTitle = "Download Cancelled"
                 nMessage = f"Cancelled '{entry.info.title}' download."
                 self._notify.emit(Events.ITEM_CANCELLED, data=entry.info, title=nTitle, message=nMessage)
@@ -295,9 +298,16 @@ class PoolManager:
                 if entry.info.is_archivable and not entry.info.is_archived:
                     entry.info.is_archived = True
 
-                self._notify.emit(Events.ITEM_COMPLETED, data=entry.info, title=nTitle, message=nMessage)
-
             await self.queue.done.put(entry)
+            if finished and not cancelled:
+                self._notify.emit(
+                    Events.ITEM_COMPLETED,
+                    data=entry.info,
+                    title=nTitle,
+                    message=nMessage,
+                    preset_id=None if entry.info.download_skipped else preset_id,
+                )
+
             self._notify.emit(
                 Events.ITEM_MOVED,
                 data={"from": "queue", "to": "history", "preset": entry.info.preset, "item": entry.info},

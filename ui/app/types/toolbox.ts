@@ -19,6 +19,7 @@ export type ToolboxOptionField = {
 
 export type ToolboxTool = {
   id: number;
+  key: string;
   name: string;
   description: string;
   available: boolean;
@@ -42,9 +43,10 @@ export type ToolboxParam = {
 };
 
 export type ToolboxDefinitionInput = {
+  key: string;
   name: string;
   description: string;
-  output_extension: string;
+  output_extension: string | null;
   supports_overwrite: boolean;
   command: string[];
   env: Record<string, string>;
@@ -58,7 +60,10 @@ export type ToolboxDefinitionPayload = Omit<ToolboxDefinitionInput, 'params'> & 
   >;
 };
 
-export type ToolboxDefinition = ToolboxDefinitionInput & { id: number; default: boolean };
+export type ToolboxDefinition = ToolboxDefinitionInput & {
+  id: number;
+  default: boolean;
+};
 
 export type ToolboxStatus =
   | 'queued'

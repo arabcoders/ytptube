@@ -53,6 +53,7 @@ const state = reactive<ConfigState>({
       default: true,
       priority: 0,
       max_workers: 0,
+      actions: {},
     },
   ],
   dl_fields: [],

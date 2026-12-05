@@ -101,7 +101,7 @@ import type { ToolboxJob, ToolboxOptions } from '~/types/toolbox';
 import { sTrim } from '~/utils';
 import { toolboxOptionDefaults, toolboxOptionFields } from '~/utils/toolbox';
 
-const props = defineProps<{ file: string }>();
+const props = defineProps<{ file: string; recordId?: string }>();
 const emit = defineEmits<{ close: []; created: [job: ToolboxJob] }>();
 const { t } = useI18n();
 const { tools, isToolsLoading, toolsError, loadTools, createJob } = useToolbox();
@@ -162,6 +162,7 @@ const submit = async (): Promise<void> => {
         file.value,
         selected.supports_overwrite && overwriteSource.value,
         options.value,
+        props.recordId,
       ),
     );
     if (job && !disposed) emit('created', job);

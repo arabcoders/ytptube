@@ -17,7 +17,7 @@ from app.features.streaming.library import ffprobe as probe_module
 from app.features.streaming.types import FFProbeError
 from app.features.toolbox import service, tools
 from app.features.toolbox.defaults import REMUX
-from app.features.toolbox.definitions import Definition
+from app.features.toolbox.definitions import DefinitionRequest
 from app.features.toolbox.schemas import Extra, Job, Submission
 from app.features.toolbox.service import Context, Toolbox, ToolboxError
 from app.features.toolbox.tests import REMUX_ID
@@ -278,6 +278,90 @@ async def test_progress_throttle(toolbox: Toolbox, source: Path, monkeypatch: py
     assert len(emitted) == 4 and emitted[-1].progress == 100
 
 
+def test_environment_priority(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for name in ("TB_IN", "TB_OUT", "TB_CONTEXT", "TB_DOWNLOAD_ID", "TB_PRESET"):
+        monkeypatch.setenv(name, "inherited")
+    source, context = tmp_path / "video.mp4", tmp_path / "context.json"
+    record = {"id": "record-id", "data": {"preset": "record-preset"}}
+
+    env = tools.environment(
+        {"TB_CONTEXT": "explicit", "TB_DOWNLOAD_ID": "explicit-id", "TB_IN": "legacy", "TB_OUT": "legacy"},
+        {"TB_PRESET": "param"},
+        config_dir=tmp_path,
+        source=source,
+        output=None,
+        context=context,
+        record=record,
+    )
+    assert env["TB_IN"] == str(source)
+    assert "TB_OUT" not in env
+    assert env["TB_CONTEXT"] == "explicit"
+    assert env["TB_DOWNLOAD_ID"] == "explicit-id"
+    assert env["TB_PRESET"] == "param"
+
+    runtime = tools.environment({}, {}, config_dir=tmp_path, source=source, output=None, context=context, record=record)
+    assert runtime["TB_CONTEXT"] == str(context)
+    assert runtime["TB_DOWNLOAD_ID"] == "record-id"
+    assert runtime["TB_PRESET"] == "record-preset"
+
+    absent = tools.environment({}, {}, config_dir=tmp_path, source=source, output=None, context=context, record=None)
+    assert "TB_OUT" not in absent and "TB_DOWNLOAD_ID" not in absent and "TB_PRESET" not in absent
+
+
+@pytest.mark.parametrize(
+    ("installed", "inherited", "override"),
+    [(True, False, None), (True, True, None), (True, True, ""), (True, True, "override"), (False, True, None)],
+)
+def test_python_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, installed: bool, inherited: bool, override: str | None
+) -> None:
+    paths = [str(tmp_path / "first"), str(tmp_path / "second")] if inherited else []
+    if inherited:
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(paths))
+    else:
+        monkeypatch.delenv("PYTHONPATH", raising=False)
+    if installed:
+        packages = tmp_path / f"python{sys.version_info.major}.{sys.version_info.minor}-packages"
+        packages.mkdir()
+        paths.append(str(packages))
+
+    env = tools.environment(
+        {} if override is None else {"PYTHONPATH": override},
+        {},
+        config_dir=tmp_path,
+        source=tmp_path / "video.mp4",
+        output=None,
+        context=tmp_path / "context.json",
+        record=None,
+    )
+    assert env["PYTHONPATH"] == (os.pathsep.join(paths) if override is None else override)
+
+
+@pytest.mark.asyncio
+async def test_unmanaged_output(toolbox: Toolbox, source: Path, monkeypatch: pytest.MonkeyPatch, terminal) -> None:
+    for name in ("TB_IN", "TB_OUT", "TB_CONTEXT", "TB_DOWNLOAD_ID", "TB_PRESET"):
+        monkeypatch.setenv(name, "inherited")
+    definition = await toolbox.definitions.create(
+        DefinitionRequest(key="tool.command", name="Command", command=[sys.executable], output_extension=None)
+    )
+    seen: list[tuple[dict[str, str], dict]] = []
+
+    async def run(_ctx: Context, _binary: str, _args: list[str], *, env: dict[str, str], **_kwargs: object) -> None:
+        context = Path(env["TB_CONTEXT"])
+        assert context.is_absolute()
+        seen.append((env, json.loads(context.read_text(encoding="utf-8"))))
+
+    monkeypatch.setattr(Context, "run", run)
+    accepted = await toolbox.submit(Submission(tool=definition.id, file=source.name))
+    job = await terminal(accepted.id)
+    assert job.status == "succeeded" and job.result and job.result.outputs == []
+    env, context = seen[0]
+    assert env["TB_IN"] == str(source) and "TB_OUT" not in env
+    assert "TB_DOWNLOAD_ID" not in env and "TB_PRESET" not in env
+    assert context["record"] is None and context["sidecars"] == {}
+    assert not list(Path(toolbox.config.temp_path).iterdir())
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("duration", ["available", "missing", "failed", "invalid", "disabled"])
 async def test_optional_duration(
@@ -297,7 +381,13 @@ async def test_optional_duration(
     if duration != "disabled":
         command.extend(("-progress", "pipe:1"))
     definition = await toolbox.definitions.create(
-        Definition(name="Convert", output_extension=".mp4", command=[*command, "{output}"], supports_overwrite=True)
+        DefinitionRequest(
+            key="tool.convert",
+            name="Convert",
+            output_extension=".mp4",
+            command=[*command, "{output}"],
+            supports_overwrite=True,
+        )
     )
     stdout, stderr = asyncio.StreamReader(), asyncio.StreamReader()
     stdout.feed_data(b"out_time_us=6000000\n")

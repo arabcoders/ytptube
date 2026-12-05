@@ -46,6 +46,17 @@ async def test_round_trip(repository: DownloadsRepository) -> None:
 
 
 @pytest.mark.asyncio
+async def test_record_lookup(repository: DownloadsRepository) -> None:
+    item = make_item("https://example.test/record")
+    item.filename = "video.mp4"
+    await repository.enqueue_upsert(StoreType.HISTORY.value, item.to_download_model(StoreType.HISTORY.value))
+
+    record = await repository.get_record(StoreType.HISTORY.value, item._id)
+    assert record and record["data"]["filename"] == "video.mp4" and record["type"] == StoreType.HISTORY.value
+    assert await repository.get_record(StoreType.QUEUE.value, item._id) is None
+
+
+@pytest.mark.asyncio
 async def test_queue_order(repository: DownloadsRepository) -> None:
     first = make_item("https://example.test/first", 2)
     second = make_item("https://example.test/second", 1)

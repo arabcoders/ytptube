@@ -762,6 +762,7 @@ class TestDownloadFlow:
                 default=False,
                 priority=0,
                 max_workers=0,
+                actions={},
             )
             asyncio.run(Presets.get_instance().refresh_cache([preset]))
             return True
@@ -2784,6 +2785,53 @@ def requeue_manager(tmp_path: Path) -> DownloadQueue:
 
 
 class TestPoolManager:
+    @pytest.mark.parametrize(
+        ("status", "skipped", "stopped_live", "action_preset_id"),
+        [
+            ("finished", False, False, 1),
+            ("finished", True, False, None),
+            ("finished", False, True, 1),
+            ("skip", False, False, None),
+            ("error", False, False, None),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_action_completion(
+        self,
+        requeue_manager: DownloadQueue,
+        monkeypatch: pytest.MonkeyPatch,
+        status: str,
+        skipped: bool,
+        stopped_live: bool,
+        action_preset_id: int | None,
+    ) -> None:
+        queue = requeue_manager
+        entry = Download(info=make_item())
+        entry.info.filename = "video.mp4"
+        entry.info.status = status
+        entry.info.download_skipped = skipped
+        entry.is_live = stopped_live
+        monkeypatch.setattr(entry.info, "get_preset", lambda: SimpleNamespace(id=1))
+        monkeypatch.setattr(entry, "start", AsyncMock())
+        monkeypatch.setattr(entry, "close", AsyncMock())
+        monkeypatch.setattr(entry, "is_cancelled", lambda: stopped_live)
+        await queue.queue.put(entry)
+
+        def emit(event: str, **_kwargs: object) -> None:
+            if event == Events.ITEM_COMPLETED:
+                assert list(queue.done.items()) == [(entry.id, entry)]
+
+        notify = Mock(emit=Mock(side_effect=emit))
+        monkeypatch.setattr(queue.pool, "_notify", notify)
+        await asyncio.wait_for(queue.pool._download_file(entry.id, entry), 5)
+        calls = [call for call in notify.emit.call_args_list if call.args[0] == Events.ITEM_COMPLETED]
+        if status == "finished":
+            assert len(calls) == 1
+            assert calls[0].kwargs["data"] is entry.info
+            assert calls[0].kwargs["preset_id"] == action_preset_id
+        else:
+            assert not calls
+
     @pytest.mark.asyncio
     async def test_requeue_waiting(self, requeue_manager: DownloadQueue, monkeypatch: pytest.MonkeyPatch) -> None:
         queue = requeue_manager
@@ -2812,11 +2860,14 @@ class TestPoolManager:
         self, requeue_manager: DownloadQueue, monkeypatch: pytest.MonkeyPatch, *, finished: bool
     ) -> None:
         queue = requeue_manager
+        notify = Mock()
+        monkeypatch.setattr(queue.pool, "_notify", notify)
         entry = Download(info=make_item(id="active"))
         entry.info.cli = "--no-playlist"
         entry.info.extras = {"source_id": 7}
         entry.info.percent = 35
         entry.is_live = finished
+        monkeypatch.setattr(entry.info, "get_preset", lambda: SimpleNamespace(id=1))
         await queue.queue.put(entry)
         other = Download(info=make_item(id="other"))
         await queue.queue.put(other)
@@ -2855,13 +2906,17 @@ class TestPoolManager:
         assert replacement.info.percent is None
         assert replacement.info.cli == "--no-playlist"
         assert replacement.info.extras == {"source_id": 7}
+        calls = [call for call in notify.emit.call_args_list if call.args[0] == Events.ITEM_COMPLETED]
         if finished:
             assert replacement.id != entry.id
             assert list(queue.done.items()) == [(entry.id, entry)]
             assert entry.info.filename == "live.mp4"
+            assert len(calls) == 1 and calls[0].kwargs["preset_id"] == 1
+            assert calls[0].kwargs["data"] is entry.info
         else:
             assert replacement.id == entry.id
             assert not list(queue.done.items())
+            assert not calls
 
     @pytest.mark.asyncio
     async def test_cancelled_file_stays_finished(self, monkeypatch: pytest.MonkeyPatch) -> None:

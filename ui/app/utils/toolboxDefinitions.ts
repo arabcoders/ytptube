@@ -7,6 +7,7 @@ import type {
 import { decode, encode } from '~/utils';
 
 const TYPE = 'toolbox_definition';
+const TOOL_KEY = /^tool\.[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
 
 type ToolboxParamDraft = {
   name: string;
@@ -36,10 +37,12 @@ export const newToolboxParam = (name = '', param?: ToolboxParam): ToolboxParamDr
 });
 
 export const makeToolboxDraft = (definition?: ToolboxDefinitionInput | null) => ({
+  key: definition?.key ?? '',
   name: definition?.name ?? '',
   description: definition?.description ?? '',
-  output_extension: definition?.output_extension ?? '',
-  supports_overwrite: definition?.supports_overwrite ?? false,
+  output_extension: definition ? definition.output_extension : '',
+  supports_overwrite:
+    definition?.output_extension === null ? false : (definition?.supports_overwrite ?? false),
   executable: definition?.command[0] ?? '',
   args: definition?.command.slice(1) ?? [],
   env: Object.entries(definition?.env ?? {}).map(([key, value]) => ({ key, value })),
@@ -51,10 +54,22 @@ export const makeToolboxDraft = (definition?: ToolboxDefinitionInput | null) => 
 export const buildToolboxDefinition = (
   draft: ReturnType<typeof makeToolboxDraft>,
 ):
-  | { value: ToolboxDefinitionPayload; duplicate?: never }
-  | { value?: never; duplicate: { field: string; key: string } } => {
-  const { name, description, output_extension, supports_overwrite, executable, args, env, params } =
-    draft;
+  | { value: ToolboxDefinitionPayload; duplicate?: never; invalidKey?: never }
+  | { value?: never; duplicate: { field: string; key: string }; invalidKey?: never }
+  | { value?: never; duplicate?: never; invalidKey: 'REQUIRED' | 'INVALID' } => {
+  const {
+    key,
+    name,
+    description,
+    output_extension,
+    supports_overwrite,
+    executable,
+    args,
+    env,
+    params,
+  } = draft;
+
+  if (!isToolKey(key)) return { invalidKey: key ? 'INVALID' : 'REQUIRED' };
 
   const variables = new Map<string, string>();
   for (const [index, { key, value }] of env.entries()) {
@@ -89,10 +104,11 @@ export const buildToolboxDefinition = (
 
   return {
     value: {
+      key,
       name,
       description,
       output_extension,
-      supports_overwrite,
+      supports_overwrite: output_extension === null ? false : supports_overwrite,
       command: [executable, ...args],
       env: Object.fromEntries(variables),
       params: Object.fromEntries(options),
@@ -118,41 +134,43 @@ const isParam = (value: unknown): value is ToolboxParam =>
   (value.max == null || isNumber(value.max)) &&
   (value.choices == null || isStrings(value.choices));
 
-type DefinitionResult =
-  | { value: ToolboxDefinitionInput; invalid?: never }
-  | { value?: never; invalid: 'command' | 'env' | 'params' | 'definition' };
+const isToolKey = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length <= 128 &&
+  value === value.trim() &&
+  TOOL_KEY.test(value);
 
-export const parseToolboxDefinition = (value: unknown): DefinitionResult => {
-  if (!isRecord(value)) return { invalid: 'definition' };
-  const { name, description, output_extension, supports_overwrite, command, env, params } = value;
+const parseToolboxDefinition = (value: unknown): ToolboxDefinitionInput | null => {
+  if (!isRecord(value)) return null;
+  const { key, name, description, output_extension, supports_overwrite, command, env, params } =
+    value;
   if (
     typeof name !== 'string' ||
     typeof description !== 'string' ||
-    typeof output_extension !== 'string' ||
-    typeof supports_overwrite !== 'boolean'
-  )
-    return { invalid: 'definition' };
-  if (!isStrings(command)) return { invalid: 'command' };
-  if (!isRecord(env)) return { invalid: 'env' };
+    (output_extension !== null && typeof output_extension !== 'string') ||
+    typeof supports_overwrite !== 'boolean' ||
+    !isToolKey(key)
+  ) {
+    return null;
+  }
+  if (!isStrings(command) || !isRecord(env) || !isRecord(params)) return null;
   const envEntries = Object.entries(env).filter((entry): entry is [string, string] => {
     return typeof entry[1] === 'string';
   });
-  if (envEntries.length !== Object.keys(env).length) return { invalid: 'env' };
-  if (!isRecord(params)) return { invalid: 'params' };
+  if (envEntries.length !== Object.keys(env).length) return null;
   const paramEntries = Object.entries(params).filter((entry): entry is [string, ToolboxParam] => {
     return isParam(entry[1]);
   });
-  if (paramEntries.length !== Object.keys(params).length) return { invalid: 'params' };
+  if (paramEntries.length !== Object.keys(params).length) return null;
   return {
-    value: {
-      name,
-      description,
-      output_extension,
-      supports_overwrite,
-      command,
-      env: Object.fromEntries(envEntries),
-      params: Object.fromEntries(paramEntries),
-    },
+    key,
+    name,
+    description,
+    output_extension,
+    supports_overwrite,
+    command,
+    env: Object.fromEntries(envEntries),
+    params: Object.fromEntries(paramEntries),
   };
 };
 
@@ -160,7 +178,7 @@ export const importToolboxDefinition = (text: string): ToolboxDefinitionInput | 
   try {
     const item: unknown = decode(text.trim());
     if (!isRecord(item) || item._type !== TYPE || 'id' in item) return null;
-    return parseToolboxDefinition(item).value ?? null;
+    return parseToolboxDefinition(item);
   } catch {
     return null;
   }
@@ -168,6 +186,6 @@ export const importToolboxDefinition = (text: string): ToolboxDefinitionInput | 
 
 export const exportToolboxDefinition = (definition: ToolboxDefinition): string | null => {
   if (definition.default) return null;
-  const { value } = parseToolboxDefinition(definition);
+  const value = parseToolboxDefinition(definition);
   return value ? encode({ ...value, _type: TYPE, _version: '1.0' }) : null;
 };

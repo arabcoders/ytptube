@@ -1,17 +1,30 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, with_config
 
 from app.features.core.schemas import Pagination
 from app.features.core.utils import parse_int
 from app.features.presets.utils import preset_name
+from app.features.toolbox.schemas import ToolId
 from app.library.config import Config
 from app.library.Utils import create_cookies_file
 
 WorkerLimit = Annotated[int, Field(strict=True, ge=0, le=1000)]
+
+
+class ToolAction(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    tool: ToolId
+    options: dict[str, str | bool | int | float] = Field(default_factory=dict)
+
+
+@with_config(ConfigDict(extra="forbid"))
+class PresetActions(TypedDict, total=False):
+    after_download: list[ToolAction]
 
 
 class Preset(BaseModel):
@@ -27,6 +40,7 @@ class Preset(BaseModel):
     default: bool = False
     priority: int = 0
     max_workers: WorkerLimit = 0
+    actions: PresetActions = Field(default_factory=dict)
 
     _cookies_file: Path | None = PrivateAttr(default=None)
 
@@ -94,6 +108,7 @@ class PresetPatch(BaseModel):
     default: bool = False
     priority: int | None = None
     max_workers: WorkerLimit = 0
+    actions: PresetActions = Field(default_factory=dict)
 
     _normalize_name = field_validator("name", mode="before")(Preset._normalize_name)
     _normalize_priority = field_validator("priority", mode="before")(Preset._normalize_priority)

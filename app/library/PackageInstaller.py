@@ -10,6 +10,7 @@ from pathlib import Path
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
+from app import python_package_path
 from app.library.logging import get_logger
 
 from .httpx_client import sync_client
@@ -54,8 +55,7 @@ class PackageInstaller:
             self.user_site = pkg_path
 
         if not self.user_site and (base_dir := os.environ.get("YTP_CONFIG_PATH")):
-            base_dir = Path(base_dir)
-            self.user_site = base_dir / f"python{sys.version_info.major}.{sys.version_info.minor}-packages"
+            self.user_site = python_package_path(base_dir)
             self.user_site.mkdir(parents=True, exist_ok=True)
 
         if not self.user_site:

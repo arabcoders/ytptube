@@ -7,7 +7,7 @@ from aiohttp import web
 from pydantic import ValidationError
 
 from app.features.core.utils import api_error_response, build_pagination, format_validation_errors, normalize_pagination
-from app.features.toolbox.definitions import Definition
+from app.features.toolbox.definitions import DefinitionRequest
 from app.features.toolbox.schemas import Status, Submission
 from app.features.toolbox.service import Toolbox, ToolboxError
 from app.library.router import route
@@ -63,7 +63,7 @@ async def definitions_get(request: web.Request, toolbox: Toolbox) -> web.Respons
 
 async def save_definition(request: web.Request, toolbox: Toolbox, identifier: str | None = None) -> web.Response:
     try:
-        definition = Definition.model_validate(await request.json())
+        definition = DefinitionRequest.model_validate(await request.json())
         if identifier is None:
             item = await toolbox.definitions.create(definition)
         else:

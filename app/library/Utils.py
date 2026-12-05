@@ -423,21 +423,11 @@ def validate_uuid(uuid_str: str, version: int = 4) -> bool:
 
 @timed_lru_cache(ttl_seconds=60, max_size=256)
 def get_file_sidecar(file: Path | None = None) -> dict[str, list[dict[str, Any]]]:
-    """
-    Get sidecar files for the given file.
+    return scan_file_sidecars(file) if file else {}
 
-    Args:
-        file (Path|None): The video file.
 
-    Returns:
-        dict: A dictionary with sidecar files categorized by type.
-
-    """
-    files: dict = {}
-
-    if not file:
-        return files
-
+def scan_file_sidecars(file: Path) -> dict[str, list[dict[str, Any]]]:
+    files: dict[str, list[dict[str, Any]]] = {}
     for i, f in enumerate(file.parent.glob(f"{glob.escape(file.stem)}.*")):
         if f == file or f.is_file() is False or f.stem.startswith("."):
             continue

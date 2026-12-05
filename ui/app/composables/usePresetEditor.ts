@@ -20,6 +20,7 @@ const makeEmptyPreset = (): Partial<Preset> => ({
   cli: '',
   priority: 0,
   max_workers: 0,
+  actions: {},
 });
 
 const sanitizePreset = (item: Preset | EditablePreset): Partial<Preset> => {
