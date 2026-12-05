@@ -115,6 +115,156 @@ Add the `AUDIO_TRACK` environment variable with value `0` for the first audio tr
 Keep the `COMPRESSION` parameter from the [compression example](#configurable-flac-compression).
 `exec` lets Toolbox stop FFmpeg when you cancel the job.
 
+### Generate subtitles with Faster Whisper
+
+On Docker, add `faster-whisper` on its own line in `/config/pip.txt`, then restart YTPTube.
+Or set `YTP_PIP_PACKAGES=faster-whisper` in the container environment and recreate the container.
+If `YTP_PIP_PACKAGES` already lists packages, append `faster-whisper` with a space.
+Save the script below as `/config/whisper/subtitles.py`.
+
+On a native install, install [FFmpeg](native-builds.md#required-programs). The script uses it to decode the first audio track.
+Run `python -m venv .venv` in the directory where you will save the script.
+Use that environment's Python to run `-m pip install faster-whisper`.
+
+Create a custom tool with these settings:
+
+| Setting           | Value                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| Name              | `Whisper subtitles`                                                                                             |
+| Key               | `tool.whisper.subtitles`                                                                                        |
+| Executable        | `python` in Docker. On a native install, use the full path to `.venv/bin/python` or `.venv\Scripts\python.exe`. |
+| Args              | One row with the absolute path to `subtitles.py`.                                                               |
+| No managed output | On                                                                                                              |
+| `LANGUAGE`        | **Choices**, default `auto`. Add `auto` and the languages you use, such as `en`, `es`, or `ar`.                 |
+| `TASK`            | **Choices**: `transcribe` (default) or `translate`.                                                             |
+| `ON_EXISTS`       | **Choices**: `replace` (default) or `keep`.                                                                     |
+
+Set `LANGUAGE` to the language spoken in the file, or use `auto` to detect it. `transcribe` keeps the spoken language.
+`translate` writes English subtitles. If you use a separate Python environment, set `PYTHONPATH` to an empty value
+under the tool's **Environment variables** so it uses its own packages.
+
+```python
+import os
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+
+def srt_time(seconds):
+    total = round(seconds * 1000)
+    minutes, milliseconds = divmod(total, 60_000)
+    hours, minutes = divmod(minutes, 60)
+    seconds, milliseconds = divmod(milliseconds, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
+
+
+def keep_existing(output, on_exists):
+    if on_exists == "keep" and os.path.lexists(output):
+        print(f"Kept {output.name}", file=sys.stderr)
+        return True
+    return False
+
+
+def main():
+    source = Path(os.environ["TB_IN"])
+    language = os.environ.get("LANGUAGE", "auto")
+    task = os.environ.get("TASK", "transcribe")
+    on_exists = os.environ.get("ON_EXISTS", "replace")
+    if on_exists not in ("replace", "keep"):
+        sys.exit("ON_EXISTS must be 'replace' or 'keep'.")
+
+    subtitle_language = "en" if task == "translate" else language
+    output = None
+    if subtitle_language != "auto":
+        output = source.with_suffix(f".whisper.{subtitle_language}.srt")
+        if keep_existing(output, on_exists):
+            return
+
+    import numpy as np
+    from faster_whisper import WhisperModel
+
+    audio = subprocess.run(
+        ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(source),
+         "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout
+
+    model_dir = Path(__file__).resolve().parent / "models"
+    model = WhisperModel("small", device="cpu", compute_type="int8", download_root=str(model_dir))
+    segments, info = model.transcribe(
+        np.frombuffer(audio, dtype="<f4"),
+        language=None if language == "auto" else language,
+        task=task,
+    )
+
+    if output is None:
+        output = source.with_suffix(f".whisper.{info.language}.srt")
+    if keep_existing(output, on_exists):
+        return
+
+    cues = []
+    for segment in segments:
+        text = segment.text.strip()
+        if text:
+            cues.append(
+                f"{len(cues) + 1}\n"
+                f"{srt_time(segment.start)} --> {srt_time(segment.end)}\n{text}\n"
+            )
+
+    if not cues:
+        print("No speech found. No subtitle file written.", file=sys.stderr)
+        return
+
+    subtitles = "\n".join(cues)
+    if on_exists == "keep":
+        try:
+            file = output.open("x", encoding="utf-8", newline="\n")
+        except FileExistsError:
+            print(f"Kept {output.name}", file=sys.stderr)
+            return
+        try:
+            with file:
+                file.write(subtitles)
+        except OSError:
+            output.unlink(missing_ok=True)
+            raise
+    else:
+        file = NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=source.parent,
+            prefix=".whisper-",
+            suffix=".tmp",
+            delete=False,
+        )
+        temporary = Path(file.name)
+        try:
+            with file:
+                file.write(subtitles)
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    print(f"Wrote {output.name}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+The first run that needs Whisper downloads the `small` model into `models/` beside the script. Audio stays on the server.
+The script writes a subtitle file such as `Interview.whisper.es.srt`. Choose `keep` to preserve an existing
+file with that name, or `replace` to update it after transcription succeeds. Neither choice touches other subtitle files.
+With `keep`, the script checks a selected language or English translation before it starts FFmpeg or Whisper.
+For automatic transcription, it detects the language before checking the target.
+If Whisper finds no speech, the script leaves existing subtitles in place.
+
+Run the tool from **Files** or **History** first. To run it automatically, add **Whisper subtitles** under the
+preset's **Actions > After download** and choose its parameters there.
+
 ## Copy and share tools
 
 Select **Add > Import from existing** to copy a saved or shipped tool. Enter a name and a unique key

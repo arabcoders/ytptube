@@ -3,7 +3,8 @@ import { useYtpConfig } from '~/composables/useYtpConfig';
 import { useHistoryState } from '~/composables/useHistoryState';
 import { useNotification, type notificationOptions } from '~/composables/useNotification';
 import { useQueueState } from '~/composables/useQueueState';
-import { ensure_api_success, request } from '~/utils';
+import { basename, ensure_api_success, request } from '~/utils';
+import { isToolboxActive, toolboxStatusColor, toolboxStatusLabel } from '~/utils/toolbox';
 import type { StoreItem } from '~/types/store';
 import type {
   ConfigUpdatePayload,
@@ -539,6 +540,20 @@ on(
   handleNotification,
   true,
 );
+
+on('toolbox_job', ({ data: job }) => {
+  if (!job || isToolboxActive(job)) return;
+
+  const color = toolboxStatusColor(job.status);
+  const message = `${t('toolbox.title')}: ${toolboxStatusLabel(job.status, t)} (${basename(job.file)})`;
+  const router = useNuxtApp().$router;
+  getToast()[color === 'neutral' ? 'info' : color](message, {
+    action: {
+      label: t('common.details'),
+      run: () => void router.push({ path: '/jobs', query: { job: String(job.id) } }),
+    },
+  });
+});
 
 on('item_cancelled', (data: WSEP['item_cancelled']) => {
   const t = useNuxtApp().$i18n?.t ?? ((key: string) => key);

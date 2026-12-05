@@ -26,6 +26,7 @@ export interface notificationOptions {
   closeOnClick?: boolean;
   position?: toastPosition;
   onClick?: (toast: { id: string | number }) => void;
+  action?: { label: string; run: () => void };
   store?: boolean;
   lowPriority?: boolean;
 }
@@ -72,6 +73,7 @@ const sendMessage = (
   opts?: notificationOptions,
 ): void => {
   const notificationStore = useNotificationCenter();
+  const action = opts?.action;
 
   const useToastNotification =
     !window.isSecureContext ||
@@ -94,6 +96,18 @@ const sendMessage = (
       duration: opts?.timeout,
       close: true,
       onClick: opts?.onClick,
+      actions: action
+        ? [
+            {
+              label: action.label,
+              closeOnClick: opts?.closeOnClick,
+              onClick: () => {
+                notificationStore.markRead(id);
+                action.run();
+              },
+            },
+          ]
+        : undefined,
     });
     return;
   }
@@ -112,6 +126,7 @@ const sendMessage = (
     notificationStore.markRead(id);
     window.focus();
     notification.close();
+    action?.run();
   };
 };
 
