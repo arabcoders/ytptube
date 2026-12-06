@@ -221,6 +221,9 @@ def run(args: argparse.Namespace, request: Request) -> object:
                     message = f"resource id must be numeric: {args.definition_id}"
                     raise ValueError(message)
                 body = {"definition_id": int(args.definition_id), "url": args.source_url}
+            elif not isinstance(body, dict):
+                message = "--data or --file must contain a JSON object"
+                raise ValueError(message)
             if args.preset:
                 body["preset"] = args.preset
             if args.no_resolve_ids:
