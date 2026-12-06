@@ -72,6 +72,34 @@ def test_definition_target_dispatch():
     assert calls[0][1]["body"] == {"definition_id": 12, "url": "https://example.com"}
 
 
+def test_definition_json_overrides():
+    calls = []
+    args = parser().parse_args(
+        [
+            "task-definitions",
+            "inspect",
+            "--data",
+            '{"definition_id":12,"url":"https://example.com","preset":"slow","resolve_ids":true}',
+            "--preset",
+            "fast",
+            "--no-resolve-ids",
+        ]
+    )
+    run(args, lambda *a, **kw: calls.append((a, kw)))
+    assert calls[0][1]["body"] == {
+        "definition_id": 12,
+        "url": "https://example.com",
+        "preset": "fast",
+        "resolve_ids": False,
+    }
+
+
+def test_definition_rejects_array():
+    args = parser().parse_args(["task-definitions", "inspect", "--data", "[]", "--preset", "fast"])
+    with pytest.raises(ValueError, match="must contain a JSON object"):
+        run(args, lambda *a, **kw: pytest.fail("Unexpected API request"))
+
+
 def test_positional_body_conflict():
     args = parser().parse_args(["tasks", "inspect", "https://example.com", "--data", '{"url":"other"}'])
     with pytest.raises(ValueError):

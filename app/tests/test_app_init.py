@@ -1,4 +1,5 @@
 import asyncio
+import io
 import os
 import sys
 from pathlib import Path
@@ -93,8 +94,8 @@ async def test_request_size_limit(
         app.router.add_post("/", handler)
         timeout = ClientTimeout(total=5)
         async with asyncio.timeout(15), TestClient(TestServer(app)) as client:
-            assert (await client.post("/", data=b"x" * limit, timeout=timeout)).status == 204
-            response = await client.post("/", data=b"x" * (limit + 1), timeout=timeout)
+            assert (await client.post("/", data=io.BytesIO(b"x" * limit), timeout=timeout)).status == 204
+            response = await client.post("/", data=io.BytesIO(b"x" * (limit + 1)), timeout=timeout)
             assert response.status == 413
             assert (await response.json())["code"] == "REQUEST_TOO_LARGE"
     finally:
