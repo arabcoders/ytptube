@@ -151,6 +151,12 @@ can be shortened to:
 260812 very long title that cont [youtube-random-id].mkv
 ```
 
+# Appearance
+
+Open **Appearance** in the toolbar or in **Settings** to choose a theme. Hover over a theme or highlight it with the arrow keys to preview it. Select it to keep it.
+
+**Color mode** controls whether the theme uses its light or dark colors. Choose **System** to follow your device. Choose **YTPTube (default)** to restore the original palette. Your browser saves the theme and color mode separately.
+
 # Browser extensions & bookmarklets
 
 ## Simple bookmarklet

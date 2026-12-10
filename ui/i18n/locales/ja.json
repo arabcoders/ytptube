@@ -218,7 +218,6 @@
     "subtitlesOff": "字幕オフ",
     "lookingForSubtitles": "一致する字幕を検索しています...",
     "keyboardShortcuts": "キーボードショートカット",
-    "notDownloaded": "まだダウンロードされていません。",
     "shutdownInProgress": "シャットダウン中",
     "goodbye": "さようなら!",
     "shuttingDown": "YTPTube をシャットダウンしています。",
@@ -837,6 +836,8 @@
       "versionUnknown": "不明"
     },
     "theme": {
+      "colorMode": "カラーモード",
+      "default": "YTPTube（既定）",
       "dark": "ダーク",
       "light": "ライト",
       "system": "システム"
@@ -1016,6 +1017,8 @@
   "tasks": {
     "description": "プレイリスト/チャンネルを指定間隔で自動ダウンロードするようキューに登録します。",
     "task": "タスク",
+    "empty": "タスクはまだありません",
+    "create": "タスクを作成",
     "timer": "タイマー",
     "autoStartYes": "自動開始: はい",
     "autoStartNo": "自動開始: いいえ",

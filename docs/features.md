@@ -148,6 +148,12 @@ they modify files on disk.
 Browser playback and transcoding require ffmpeg. Hardware acceleration is available when supported by the host and 
 container setup. See [Hardware acceleration](../FAQ.md#how-to-use-hardware-acceleration-for-video-transcoding).
 
+## Themes
+
+Choose from 47 themes alongside the default YTPTube look, including Catppuccin, Dracula, and Nord. Each theme has light 
+and dark variants. In the [Appearance menu](../FAQ.md#appearance), preview a theme or choose **System** to follow 
+your device’s color mode.
+
 ## Notifications
 
 Send notifications for selected download, queue, Task, and log events. Targets can be restricted to selected Presets 

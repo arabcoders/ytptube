@@ -80,6 +80,12 @@ describe('docs resolver', () => {
   });
 
   it('resolves assets and unknown links', () => {
+    expect(resolveDocsImageSrc('docs/brand/banner.png', '/api/docs/README.md')).toBe(
+      '/api/docs/docs/brand/banner.png',
+    );
+    expect(resolveDocsImageSrc('sc_simple.jpg', '/api/docs/README.md', '/ytptube/')).toBe(
+      '/ytptube/api/docs/sc_simple.jpg',
+    );
     expect(resolveDocsImageSrc('../sc_short.jpg', '/api/docs/docs/README.md')).toBe(
       '/api/docs/sc_short.jpg',
     );

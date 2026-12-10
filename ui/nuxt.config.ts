@@ -7,8 +7,13 @@ const faviconHash = createHash('sha256')
   .digest('hex')
   .slice(0, 12);
 
+const faviconSvgHash = createHash('sha256')
+  .update(readFileSync(new URL('./public/favicon.svg', import.meta.url)))
+  .digest('hex')
+  .slice(0, 12);
+
 const appleIconHash = createHash('sha256')
-  .update(readFileSync(new URL('./public/images/favicon.png', import.meta.url)))
+  .update(readFileSync(new URL('./public/apple-touch-icon.png', import.meta.url)))
   .digest('hex')
   .slice(0, 12);
 
@@ -66,18 +71,30 @@ export default defineNuxtConfig({
       base: { href: '/' },
       link: [
         { rel: 'icon', type: 'image/x-icon', href: `favicon.ico?v=${faviconHash}` },
-        { rel: 'manifest', href: 'manifest.webmanifest?v=100' },
+        { rel: 'icon', type: 'image/svg+xml', href: `favicon.svg?v=${faviconSvgHash}` },
+        { rel: 'manifest', href: 'manifest.webmanifest?v=101' },
         {
           rel: 'apple-touch-icon',
-          sizes: '1024x1024',
-          href: `apple-touch-icon.${appleIconHash}.png`,
+          sizes: '180x180',
+          href: `apple-touch-icon.png?v=${appleIconHash}`,
         },
         { rel: 'apple-touch-startup-image', href: 'images/logo.png' },
       ],
     },
     pageTransition: { name: 'page', mode: 'out-in' },
   },
-  modules: ['./modules/icon-catalog', '@nuxt/ui', '@vueuse/nuxt', '@nuxt/eslint', '@nuxtjs/i18n'],
+  modules: [
+    './modules/icon-catalog',
+    './modules/themes/module',
+    '@nuxt/ui',
+    '@vueuse/nuxt',
+    '@nuxt/eslint',
+    '@nuxtjs/i18n',
+    (_, nuxt) => {
+      nuxt.options.app.head.meta ??= [];
+      nuxt.options.app.head.meta.push({ name: 'ytptube-build', content: nuxt.options.buildId });
+    },
+  ],
 
   i18n: {
     compilation: {
@@ -162,6 +179,24 @@ export default defineNuxtConfig({
     ...extraNitro,
   },
   vite: {
+    plugins: [
+      {
+        name: 'ytptube:css-sourcemap',
+        config(config) {
+          // Nuxt 4.7 still sets the old Vite option (nuxt/nuxt#37334).
+          if (config.css?.devSourcemap === undefined) {
+            return;
+          }
+
+          config.dev ??= {};
+          const sourcemap = config.dev.sourcemap;
+          if (typeof sourcemap !== 'boolean') {
+            config.dev.sourcemap = { css: config.css.devSourcemap, ...sourcemap };
+          }
+          delete config.css.devSourcemap;
+        },
+      },
+    ],
     optimizeDeps: {
       include: [
         '@microsoft/fetch-event-source',
@@ -174,7 +209,6 @@ export default defineNuxtConfig({
         'marked-gfm-heading-id',
         'hls.js',
         'assjs',
-        '@vue/devtools-core',
         '@vue/devtools-kit',
       ],
     },
@@ -197,7 +231,7 @@ export default defineNuxtConfig({
   telemetry: false,
   compatibilityDate: '2025-08-03',
   experimental: {
-    checkOutdatedBuildInterval: 1000 * 60 * 60,
+    checkOutdatedBuildInterval: false,
     payloadExtraction: 'client',
     defaults: {
       nuxtLink: {

@@ -218,7 +218,6 @@
     "subtitlesOff": "Subtitles off",
     "lookingForSubtitles": "Looking for matching subtitles...",
     "keyboardShortcuts": "Keyboard Shortcuts",
-    "notDownloaded": "Not downloaded yet.",
     "shutdownInProgress": "Shutdown in progress",
     "goodbye": "Goodbye!",
     "shuttingDown": "YTPTube is shutting down.",
@@ -837,6 +836,8 @@
       "versionUnknown": "unknown"
     },
     "theme": {
+      "colorMode": "Color mode",
+      "default": "YTPTube (default)",
       "dark": "Dark",
       "light": "Light",
       "system": "System"
@@ -1016,6 +1017,8 @@
   "tasks": {
     "description": "Queue playlist/channels for automatic download at specified intervals.",
     "task": "Task",
+    "empty": "No tasks yet",
+    "create": "Create task",
     "timer": "Timer",
     "autoStartYes": "Auto start: Yes",
     "autoStartNo": "Auto start: No",

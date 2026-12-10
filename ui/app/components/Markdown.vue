@@ -304,6 +304,7 @@ import { resolveDocsImageSrc, resolveDocsLink } from '~/composables/useDocs';
 import { parse_api_error, request } from '~/utils';
 
 const { t } = useI18n();
+const { baseURL } = useRuntimeConfig().app;
 
 type MarkdownToken = {
   type: string;
@@ -365,7 +366,7 @@ const createMarkdownParser = () => {
       }
 
       if (token.type === 'image' && token.href) {
-        const resolvedHref = resolveDocsImageSrc(token.href, props.file);
+        const resolvedHref = resolveDocsImageSrc(token.href, props.file, baseURL);
         token._isExternalImage = /^https?:\/\//i.test(resolvedHref);
         token.href = resolvedHref;
       }

@@ -729,30 +729,25 @@ const getBrowserUrl = (basePath: string, item: StorePath): string => {
   return isRoot ? '/browser' : `/browser/${encodePath(sTrim(path, '/'))}`;
 };
 
-const getRemoteImage = (item: StoreItem, fallback: boolean = true): string => {
-  if (item?.extras?.thumbnail) {
-    return uri(item.extras.thumbnail);
-  }
+const getRemoteImage = (item: StoreItem): string =>
+  item?.extras?.thumbnail ? uri(item.extras.thumbnail) : '';
 
-  return fallback ? uri('/images/placeholder.png') : '';
-};
-
-const getHistoryImage = (item: StoreItem, fallback: boolean = true): string => {
+const getHistoryImage = (item: StoreItem): string => {
   if (item._id && item.filename) {
     return uri(`/api/history/${encodeURIComponent(item._id)}/thumbnail`);
   }
 
-  return getRemoteImage(item, fallback);
+  return getRemoteImage(item);
 };
 
-const getImage = (basePath: string, item: StoreItem, fallback: boolean = true): string => {
+const getImage = (basePath: string, item: StoreItem): string => {
   if (item.sidecar?.image && item.sidecar.image.length > 0) {
     return uri(
       '/api/download/' + encodeURIComponent(stripPath(basePath, item.sidecar.image[0]?.file || '')),
     );
   }
 
-  return getRemoteImage(item, fallback);
+  return getRemoteImage(item);
 };
 
 const parse_list_response = async <T>(json: unknown): Promise<Paginated<T>> => {

@@ -8,6 +8,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -1151,6 +1152,10 @@ class TestGet:
         data = {"level1": {"level2": {"level3": "value"}}}
         result = get(data, "level1.level2.level3")
         assert result == "value"
+
+    def test_get_instance_attribute(self) -> None:
+        data = SimpleNamespace(settings={"name": "value"})
+        assert get(data, "settings.name") == "value"
 
     def test_get_with_default(self):
         data = {"key": "value"}

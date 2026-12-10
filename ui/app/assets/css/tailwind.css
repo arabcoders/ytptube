@@ -76,6 +76,25 @@
       linear-gradient(180deg, rgb(9 12 18 / 0.84), rgb(17 24 39 / 0.9));
   }
 
+  :root[data-ytp-theme] .shell-surface {
+    background:
+      radial-gradient(
+        circle at top left,
+        color-mix(in srgb, var(--ui-primary) 12%, transparent),
+        transparent 28%
+      ),
+      radial-gradient(
+        circle at top right,
+        color-mix(in srgb, var(--ui-secondary) 8%, transparent),
+        transparent 22%
+      ),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--ui-bg) 85%, transparent),
+        color-mix(in srgb, var(--ui-bg-elevated) 90%, transparent)
+      );
+  }
+
   .shell-header-artwork {
     opacity: var(--ytp-artwork-opacity, 0.05);
     background-position: center 35%;
@@ -292,11 +311,10 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: rgb(0 0 0 / 0.18);
     transition: background-color 0.22s ease;
   }
 
-  .play-overlay:hover::after {
+  .play-overlay:is(:hover, :focus-visible, :active)::after {
     background: rgb(0 0 0 / 0.34);
   }
 
@@ -313,6 +331,7 @@
     display: flex;
     height: 3.5rem;
     width: 3.5rem;
+    opacity: 0.4;
     transform: translate(-50%, -50%);
     align-items: center;
     justify-content: center;
@@ -322,13 +341,15 @@
     box-shadow: 0 0.5rem 1.25rem rgb(0 0 0 / 0.16);
     backdrop-filter: blur(2px);
     transition:
+      opacity 0.22s ease,
       transform 0.22s ease,
       background-color 0.22s ease,
       border-color 0.22s ease,
       box-shadow 0.22s ease;
   }
 
-  .play-overlay:hover .play-icon {
+  .play-overlay:is(:hover, :focus-visible, :active) .play-icon {
+    opacity: 1;
     transform: translate(-50%, -50%) scale(1.05);
     background: rgb(0 0 0 / 0.55);
     border-color: rgb(255 255 255 / 0.82);
@@ -336,18 +357,18 @@
   }
 
   .play-icon.embed-icon {
-    border-color: rgb(239 68 68 / 0.68);
-    background: rgb(127 29 29 / 0.3);
+    border-color: color-mix(in srgb, var(--kodama-headphones) 75%, white);
+    background: color-mix(in srgb, var(--kodama-headphones) 25%, rgb(0 0 0 / 0.4));
     box-shadow:
-      0 0 0 1px rgb(239 68 68 / 0.2),
+      0 0 0 1px color-mix(in srgb, var(--kodama-headphones) 25%, transparent),
       0 0.5rem 1.25rem rgb(0 0 0 / 0.16);
   }
 
-  .play-overlay:hover .play-icon.embed-icon {
-    background: rgb(127 29 29 / 0.74);
-    border-color: rgb(239 68 68 / 0.95);
+  .play-overlay:is(:hover, :focus-visible, :active) .play-icon.embed-icon {
+    background: color-mix(in srgb, var(--kodama-headphones) 40%, rgb(0 0 0 / 0.7));
+    border-color: color-mix(in srgb, var(--kodama-headphones) 60%, white);
     box-shadow:
-      0 0 0 1px rgb(239 68 68 / 0.3),
+      0 0 0 1px color-mix(in srgb, var(--kodama-headphones) 40%, transparent),
       0 0.75rem 1.75rem rgb(0 0 0 / 0.22);
   }
 }
@@ -360,6 +381,8 @@
   --ytp-surface-border-solid: var(--ui-border-accented);
   --ytp-floating-bg: color-mix(in oklab, var(--ui-bg-elevated) 80%, transparent);
   --ytp-floating-shadow: 0 1rem 2rem rgb(15 23 42 / 0.1);
+  --kodama-headphones: var(--theme-mascot-headphones, var(--color-indigo-500));
+  --kodama-glow: var(--theme-mascot-glow, var(--ui-warning, #f3be62));
 }
 
 .dark {
@@ -367,6 +390,77 @@
   --ytp-surface-border-solid: var(--ui-border);
   --ytp-floating-bg: color-mix(in oklab, var(--ui-bg-elevated) 30%, transparent);
   --ytp-floating-shadow: 0 1rem 2rem rgb(0 0 0 / 0.3);
+}
+
+:root[data-ytp-theme] {
+  --ui-bg: var(--theme-background);
+  --ui-bg-muted: var(--theme-muted);
+  --ui-bg-elevated: var(--theme-panel);
+  --ui-bg-accented: var(--theme-selected);
+  --ui-bg-inverted: var(--theme-foreground);
+  --ui-text: var(--theme-foreground);
+  --ui-text-highlighted: var(--theme-foreground);
+  --ui-text-toned: var(--theme-text-muted);
+  --ui-text-muted: var(--theme-text-muted);
+  --ui-text-dimmed: var(--theme-text-dimmed);
+  --ui-text-inverted: var(--theme-background);
+  --ui-border: var(--theme-border);
+  --ui-border-muted: var(--theme-border-subtle);
+  --ui-border-accented: var(--theme-border-strong);
+  --ui-border-inverted: var(--theme-foreground);
+  --ui-primary: var(--theme-action);
+  --ui-secondary: var(--theme-secondary);
+  --ui-info: var(--theme-info);
+  --ui-warning: var(--theme-warning);
+  --ui-success: var(--theme-success);
+  --ui-error: var(--theme-error);
+}
+
+.ytp-theme-swatch {
+  @apply inline-flex items-center gap-0.5 rounded border p-0.5;
+  --swatch-text: var(--theme-foreground, var(--color-stone-700));
+  --swatch-accent: var(--theme-action, var(--color-indigo-500));
+  background-color: var(--theme-background, white);
+  border-color: var(--theme-border, var(--color-stone-300));
+}
+
+.dark .ytp-theme-swatch {
+  --swatch-text: var(--theme-foreground, var(--color-stone-200));
+  --swatch-accent: var(--theme-action, var(--color-indigo-400));
+  background-color: var(--theme-background, var(--color-stone-900));
+  border-color: var(--theme-border, var(--color-stone-700));
+}
+
+.ytp-theme-swatch:not([data-ytp-theme]) {
+  --theme-background: initial;
+  --theme-foreground: initial;
+  --theme-action: initial;
+  --theme-border: initial;
+}
+
+.ytp-kodama [fill='#FF7659'][stroke='#172B36'] {
+  fill: var(--kodama-headphones);
+}
+
+.ytp-kodama [stroke='#FF7659'] {
+  stroke: var(--kodama-headphones);
+}
+
+.ytp-kodama [stroke='#DC563F'] {
+  stroke: color-mix(in srgb, var(--kodama-headphones) 80%, #172b36);
+}
+
+.ytp-kodama [stroke='#FFB5A3'] {
+  stroke: color-mix(in srgb, var(--kodama-headphones) 55%, #fff9e9);
+}
+
+.ytp-kodama [stroke='#F3BE62'] {
+  stroke: var(--kodama-glow);
+}
+
+.ytp-kodama [fill='#F3BE62'],
+.ytp-kodama [fill='#66C9BF'] {
+  fill: var(--kodama-glow);
 }
 
 html:not(.no-page-anim) .page-enter-active {

@@ -245,11 +245,14 @@
 
     <UEmpty
       v-else-if="!definitions.length"
-      icon="i-lucide-file-cog"
       :title="t('common.noItems')"
       :description="t('common.empty')"
       size="sm"
-    />
+    >
+      <template #leading>
+        <KodamaPose pose="developer" class="w-24" />
+      </template>
+    </UEmpty>
 
     <UModal
       v-if="isEditorOpen"

@@ -6,18 +6,23 @@
       >
         <div class="relative w-full max-w-md space-y-6">
           <header class="space-y-3 text-center">
-            <div
-              class="mx-auto inline-flex size-14 items-center justify-center rounded-md border border-default bg-elevated/80 shadow-sm"
-            >
+            <h1>
+              <span class="sr-only">YTPTube</span>
               <img
-                :src="uri('/images/favicon.png')"
-                :alt="t('auth.brandAlt')"
-                class="size-10 rounded-md object-contain"
+                :src="uri('/brand/logo-primary.svg')"
+                alt=""
+                class="mx-auto w-44 object-contain dark:hidden"
               />
-            </div>
-            <h1 class="text-2xl font-semibold text-highlighted">YTPTube</h1>
+              <img
+                :src="uri('/brand/logo-dark.svg')"
+                alt=""
+                class="mx-auto hidden w-44 object-contain dark:block"
+              />
+            </h1>
             <p class="text-sm text-muted">{{ subtitle }}</p>
           </header>
+
+          <NewVersion />
 
           <UCard
             :ui="{
@@ -29,7 +34,7 @@
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <h2 class="text-base font-semibold text-highlighted">{{ title }}</h2>
                 <div class="flex items-center gap-1">
-                  <ThemeButton square :show-label="false" />
+                  <AppearanceMenu />
                   <USelect
                     :model-value="locale"
                     :items="localeOptions"

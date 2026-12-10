@@ -769,7 +769,7 @@ def get_file(download_path: str | Path, file: str | Path, exists: bool = True) -
 
 
 def get(
-    data: dict | list,
+    data: object,
     path: str | list | None = None,
     default: Any = None,
     separator=".",
@@ -778,7 +778,7 @@ def get(
     Access data in a nested dictionary or list using a path string or list of keys.
 
     Args:
-        data (dict | list): The data to traverse.
+        data: A dictionary, list, or object whose instance attributes are used as keys.
         path (str | list, optional): The path to the desired data. Defaults to None.
         default (any, optional): The default value to return if the path is not found. Defaults to None.
         separator (str, optional): The separator used to split the path string. Defaults to ".".

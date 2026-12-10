@@ -25,7 +25,7 @@
   "icons": [
     {
       "src": "favicon.ico",
-      "sizes": "32x32",
+      "sizes": "16x16 24x24 32x32 48x48 64x64 128x128 256x256",
       "type": "image/x-icon"
     },
     {
@@ -38,7 +38,7 @@
   "screenshots": [
     {
       "src": "images/logo.png",
-      "sizes": "800x600",
+      "sizes": "400x267",
       "type": "image/png"
     }
   ]

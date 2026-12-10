@@ -13,6 +13,8 @@
             aria-hidden="true"
           />
 
+          <NewVersion show-changelog />
+
           <div class="transition-transform duration-300">
             <div class="mx-auto w-full transition-all duration-300" :class="formContainerClass">
               <div class="ytp-card-padded-lg">
@@ -259,39 +261,30 @@
                         <div class="p-4">
                           <div class="flex min-w-0 flex-col gap-4 sm:flex-row">
                             <figure class="ytp-thumbnail relative w-full shrink-0 sm:w-52">
-                              <span
+                              <button
                                 v-if="item.filename || isEmbedable(item.url)"
-                                class="play-overlay"
+                                type="button"
+                                class="play-overlay focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                                :aria-label="`${t('common.playVideo')}: ${downloadTitle(item)}`"
                                 @click="openPlayer(item)"
                               >
-                                <span
-                                  :class="[
-                                    'play-icon',
-                                    isEmbedable(item.url) && !item.filename ? 'embed-icon' : '',
-                                  ]"
-                                  aria-hidden="true"
-                                >
-                                  <UIcon
-                                    name="i-lucide-play"
-                                    class="size-6 translate-x-px text-white"
-                                  />
-                                </span>
-                                <img
+                                <KodamaPlayIcon :embedded="!item.filename" />
+                                <MediaThumbnail
                                   :src="resolveThumbnail(item)"
-                                  :alt="item.title || t('simple.videoThumbnail')"
+                                  :fallback="show_thumbnail ? getRemoteImage(item) : undefined"
+                                  alt=""
                                   loading="lazy"
                                   class="aspect-video h-full w-full object-cover"
-                                  @error="onImgError($event, item)"
                                 />
-                              </span>
+                              </button>
 
-                              <img
+                              <MediaThumbnail
                                 v-else
                                 :src="resolveThumbnail(item)"
+                                :fallback="show_thumbnail ? getRemoteImage(item) : undefined"
                                 :alt="item.title || t('simple.videoThumbnail')"
                                 loading="lazy"
                                 class="aspect-video h-full w-full object-cover"
-                                @error="onImgError($event, item)"
                               />
 
                               <span
@@ -447,12 +440,11 @@
                       </div>
                     </TransitionGroup>
 
-                    <UEmpty
-                      v-else
-                      icon="i-lucide-inbox"
-                      :title="t('simple.queueEmpty')"
-                      class="py-8"
-                    />
+                    <UEmpty v-else :title="t('simple.queueEmpty')" class="py-8">
+                      <template #leading>
+                        <KodamaPose pose="sleeping" class="w-24" />
+                      </template>
+                    </UEmpty>
                   </div>
                 </Transition>
               </section>
@@ -527,39 +519,30 @@
                         <div class="p-4">
                           <div class="flex min-w-0 flex-col gap-4 sm:flex-row">
                             <figure class="ytp-thumbnail relative w-full shrink-0 sm:w-52">
-                              <span
+                              <button
                                 v-if="item.filename || isEmbedable(item.url)"
-                                class="play-overlay"
+                                type="button"
+                                class="play-overlay focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                                :aria-label="`${t('common.playVideo')}: ${downloadTitle(item)}`"
                                 @click="openPlayer(item)"
                               >
-                                <span
-                                  :class="[
-                                    'play-icon',
-                                    isEmbedable(item.url) && !item.filename ? 'embed-icon' : '',
-                                  ]"
-                                  aria-hidden="true"
-                                >
-                                  <UIcon
-                                    name="i-lucide-play"
-                                    class="size-6 translate-x-px text-white"
-                                  />
-                                </span>
-                                <img
+                                <KodamaPlayIcon :embedded="!item.filename" />
+                                <MediaThumbnail
                                   :src="resolveThumbnail(item)"
-                                  :alt="item.title || t('simple.videoThumbnail')"
+                                  :fallback="show_thumbnail ? getRemoteImage(item) : undefined"
+                                  alt=""
                                   loading="lazy"
                                   class="aspect-video h-full w-full object-cover"
-                                  @error="onImgError($event, item)"
                                 />
-                              </span>
+                              </button>
 
-                              <img
+                              <MediaThumbnail
                                 v-else
                                 :src="resolveThumbnail(item)"
+                                :fallback="show_thumbnail ? getRemoteImage(item) : undefined"
                                 :alt="item.title || t('simple.videoThumbnail')"
                                 loading="lazy"
                                 class="aspect-video h-full w-full object-cover"
-                                @error="onImgError($event, item)"
                               />
 
                               <span
@@ -713,7 +696,11 @@
                       icon="i-lucide-history"
                       :title="t('simple.historyEmpty')"
                       class="py-8"
-                    />
+                    >
+                      <template v-if="queueItems.length > 0" #leading>
+                        <KodamaPose pose="collecting" class="w-24" />
+                      </template>
+                    </UEmpty>
 
                     <div v-if="historyPagination.total_pages > 1" class="flex justify-end py-2">
                       <UPagination
@@ -1200,7 +1187,7 @@ const addDownload = async (): Promise<void> => {
 
 const resolveThumbnail = (item: StoreItem): string => {
   if (!show_thumbnail.value) {
-    return '/images/placeholder.png';
+    return '';
   }
 
   if (historyEntries.value.some((entry) => entry._id === item._id)) {
@@ -1540,25 +1527,6 @@ const showMessage = (item: StoreItem): boolean => {
   }
 
   return (item.msg?.length || 0) > 0;
-};
-
-const onImgError = (event: Event, item: StoreItem): void => {
-  const target = event.target as HTMLImageElement;
-  const currentSrc = target.getAttribute('src') || '';
-
-  if (target.src.endsWith('/images/placeholder.png')) {
-    return;
-  }
-
-  if (item) {
-    const fallback = getRemoteImage(item, false);
-    if (fallback && currentSrc !== fallback) {
-      target.src = fallback;
-      return;
-    }
-  }
-
-  target.src = '/images/placeholder.png';
 };
 
 const init = async (): Promise<void> => {

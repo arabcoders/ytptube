@@ -96,12 +96,11 @@
               v-if="showThumbnails"
               class="ytp-thumbnail aspect-video w-full max-w-full self-start sm:w-55"
             >
-              <img
+              <MediaThumbnail
                 :src="thumbnail(item)"
                 alt=""
                 loading="lazy"
                 class="size-full object-cover"
-                @error="useFallbackImage"
               />
             </figure>
 
@@ -478,10 +477,6 @@ const formatEta = (value: number): string => {
   const hours = Math.floor(value / 3600);
   const minutes = value % 3600;
   return `${hours}${t('common.hourAbbr')} ${Math.floor(minutes / 60)}${t('common.minAbbr')} ${Math.round(minutes % 60)}${t('common.secAbbr')}`;
-};
-const useFallbackImage = (event: Event): void => {
-  const image = event.target as HTMLImageElement;
-  if (!image.src.endsWith('/images/placeholder.png')) image.src = '/images/placeholder.png';
 };
 const runQueue = async (
   action: 'start' | 'force' | 'pause' | 'cancel',

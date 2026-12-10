@@ -14,6 +14,7 @@
         </UButton>
 
         <UButton
+          v-if="!noTasks"
           color="primary"
           variant="solid"
           size="sm"
@@ -360,13 +361,16 @@
       :description="t('common.noResultsFor', { query })"
     />
 
-    <UEmpty
-      v-else-if="!query && tasks.length < 1"
-      icon="i-lucide-calendar-clock"
-      :title="t('common.noItems')"
-      :description="t('common.empty')"
-      size="sm"
-    />
+    <UEmpty v-else-if="noTasks" :title="t('tasks.empty')" size="sm">
+      <template #leading>
+        <KodamaPose pose="scheduling" class="w-24" />
+      </template>
+      <template #actions>
+        <UButton icon="i-lucide-plus" @click="openCreateForm">
+          {{ t('tasks.create') }}
+        </UButton>
+      </template>
+    </UEmpty>
 
     <div v-if="filteredTasks.length > 0 && paging?.total_pages > 1" class="flex justify-end">
       <UPagination
@@ -609,6 +613,7 @@ const massRun = ref(false);
 const massDelete = ref(false);
 const inspectTask = ref<Task | null>(null);
 const query = ref('');
+const noTasks = computed(() => !isLoading.value && !query.value && tasks.value.length === 0);
 const showFilter = ref(false);
 const filterInput = ref<{ inputRef?: { value?: HTMLInputElement | null } } | null>(null);
 const page = ref<number>(route.query.page ? parseInt(route.query.page as string, 10) : 1);

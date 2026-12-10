@@ -25,8 +25,8 @@
         @click="activatePlayer"
       >
         <img
-          v-if="poster"
-          :src="uri(poster)"
+          v-if="posterSrc"
+          :src="posterSrc"
           :alt="`${title || t('common.untitledMedia')} preview`"
           class="block h-full w-full bg-black object-contain opacity-90 transition duration-200 group-hover:opacity-100"
           @error="handlePosterError"
@@ -116,7 +116,7 @@
         webkit-playsinline
         :preload="active ? 'auto' : 'none'"
         crossorigin="anonymous"
-        :poster="poster ? uri(poster) : undefined"
+        :poster="posterSrc"
         @error="handleMediaError"
         @loadeddata="handleVideoLoadedData"
         @loadedmetadata="handleVideoLoadedMetadata"
@@ -606,8 +606,9 @@ const paused = ref(true);
 const isTouchDevice = ref(false);
 const title = ref('');
 const artist = ref('');
-const poster = ref('/images/placeholder.png');
-const hasPoster = ref(false);
+const poster = ref('');
+const { placeholder } = useNuxtApp().$appearance;
+const posterSrc = computed(() => (poster.value ? uri(poster.value) : placeholder.value));
 const isAudio = ref(false);
 const hasVideo = ref(false);
 const usingHls = ref(false);
@@ -1117,22 +1118,17 @@ function handleMediaError(event: Event) {
 }
 
 function handlePosterError(event: Event) {
-  const target = event.target as HTMLImageElement | null;
-  if (!target || poster.value === '/images/placeholder.png') {
+  const target = event.currentTarget;
+  if (
+    !poster.value ||
+    !(target instanceof HTMLImageElement) ||
+    target.getAttribute('src') !== posterSrc.value
+  ) {
     return;
   }
 
-  const fallback = getRemoteImage(props.item, false);
-  if (fallback && poster.value !== fallback) {
-    poster.value = fallback;
-    hasPoster.value = true;
-    target.src = uri(fallback);
-    return;
-  }
-
-  poster.value = '/images/placeholder.png';
-  hasPoster.value = false;
-  target.src = uri('/images/placeholder.png');
+  const fallback = getRemoteImage(props.item);
+  poster.value = posterSrc.value === fallback ? '' : fallback;
 }
 
 function handleMediaVolumeChange(event: Event) {
@@ -1518,9 +1514,11 @@ function applyMediaSessionMetadata() {
   if (artist.value) {
     metadata.artist = artist.value;
   }
-  if (poster.value) {
-    metadata.artwork = [{ src: poster.value, sizes: '1920x1080', type: 'image/jpeg' }];
-  }
+  metadata.artwork = [
+    poster.value
+      ? { src: posterSrc.value, sizes: '1920x1080', type: 'image/jpeg' }
+      : { src: posterSrc.value, sizes: '1200x800', type: 'image/svg+xml' },
+  ];
   try {
     navigator.mediaSession.metadata = new MediaMetadata(metadata);
   } catch {}
@@ -1586,18 +1584,14 @@ async function loadPlayerInfo() {
     },
   );
 
-  poster.value = '/images/placeholder.png';
-  hasPoster.value = false;
+  poster.value = '';
 
   if (props.item._id && props.item.filename) {
     poster.value = `/api/history/${encodeURIComponent(props.item._id)}/thumbnail`;
-    hasPoster.value = true;
   } else if (response.poster) {
     poster.value = makeDownload(config, { filename: response.poster });
-    hasPoster.value = true;
   } else if (props.item.extras?.thumbnail) {
     poster.value = getRemoteImage(props.item);
-    hasPoster.value = true;
   }
 
   hasVideo.value =

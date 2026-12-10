@@ -293,11 +293,14 @@
 
       <UEmpty
         v-else-if="!filteredItems.length"
-        icon="i-lucide-git-branch"
         :title="t('common.noItems')"
         :description="t('common.empty')"
         size="sm"
-      />
+      >
+        <template #leading>
+          <KodamaPose pose="developer" class="w-24" />
+        </template>
+      </UEmpty>
 
       <div v-if="filteredItems.length > 0 && paging?.total_pages > 1" class="flex justify-end">
         <UPagination

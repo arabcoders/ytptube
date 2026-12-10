@@ -21,6 +21,8 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 lg:justify-end">
+              <KodamaPose v-if="error.status === 404" pose="notFound" class="w-32 shrink-0" />
+
               <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-house" to="/">
                 {{ t('app.error.backToHome') }}
               </UButton>

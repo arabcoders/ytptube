@@ -313,11 +313,14 @@
 
       <UEmpty
         v-else-if="!filteredTargets.length"
-        icon="i-lucide-bell"
         :title="t('common.noItems')"
         :description="t('common.empty')"
         size="sm"
-      />
+      >
+        <template #leading>
+          <KodamaPose pose="sleeping" class="w-24" />
+        </template>
+      </UEmpty>
 
       <div v-if="filteredTargets.length > 0 && paging?.total_pages > 1" class="flex justify-end">
         <UPagination

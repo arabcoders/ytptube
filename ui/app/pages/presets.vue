@@ -294,11 +294,14 @@
 
       <UEmpty
         v-else-if="!filteredPresets.length"
-        icon="i-lucide-sliders-horizontal"
         :title="t('common.noItems')"
         :description="t('common.empty')"
         size="sm"
-      />
+      >
+        <template #leading>
+          <KodamaPose pose="organizing" class="w-24" />
+        </template>
+      </UEmpty>
 
       <div
         v-if="filteredPresets.length > 0 && !query && paging?.total_pages > 1"
