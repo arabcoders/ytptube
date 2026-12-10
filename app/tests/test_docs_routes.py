@@ -25,6 +25,20 @@ async def test_serves_doc(tmp_path: Path, name: str) -> None:
 
 
 @pytest.mark.asyncio
+async def test_serves_readme_banner() -> None:
+    root = Path(__file__).resolve().parents[2]
+    name = "docs/brand/banner.png"
+    config = SimpleNamespace(app_path=str(root / "app"))
+    request = SimpleNamespace(match_info={"file": name}, path=f"/api/docs/{name}")
+
+    response = await docs.get_doc(request, config)
+
+    assert response.status == 200
+    assert response.content_type == "image/png"
+    assert response.body == (root / name).read_bytes()
+
+
+@pytest.mark.asyncio
 async def test_rejects_unknown_doc(tmp_path: Path) -> None:
     (tmp_path / "README.md").write_text("root", encoding="utf-8")
     (tmp_path / "docs").mkdir()

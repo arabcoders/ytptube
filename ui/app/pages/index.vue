@@ -88,12 +88,11 @@
       />
     </div>
 
-    <UEmpty
-      v-if="!hasQueueContent"
-      icon="i-lucide-triangle-alert"
-      :title="t('queue.empty')"
-      class="py-10"
-    />
+    <UEmpty v-if="!hasQueueContent" :title="t('queue.empty')" class="py-10">
+      <template #leading>
+        <KodamaPose pose="sleeping" class="w-24" />
+      </template>
+    </UEmpty>
 
     <section v-else id="queue" class="scroll-mt-24 space-y-4">
       <div class="w-full min-w-0 max-w-full space-y-4">
@@ -219,23 +218,19 @@
                   :aria-label="`${t('common.playVideo')}: ${downloadTitle(item)}`"
                   @click="playItem(item)"
                 >
-                  <span class="play-icon embed-icon" aria-hidden="true">
-                    <UIcon name="i-lucide-play" class="size-6 text-white" />
-                  </span>
-                  <img
+                  <KodamaPlayIcon embedded />
+                  <MediaThumbnail
                     :src="getImage(config.app.download_path, item)"
                     alt=""
                     loading="lazy"
-                    @error="onImgError"
                   />
                 </button>
-                <img
+                <MediaThumbnail
                   v-else
                   :src="getImage(config.app.download_path, item)"
                   alt=""
                   loading="lazy"
                   class="size-full object-cover"
-                  @error="onImgError"
                 />
               </div>
 
@@ -1387,16 +1382,6 @@ const pauseSelected = async (): Promise<void> => {
   }
 
   await stateStore.pauseItems(eligible);
-};
-
-const onImgError = (event: Event): void => {
-  const target = event.target as HTMLImageElement;
-
-  if (target.src.endsWith('/images/placeholder.png')) {
-    return;
-  }
-
-  target.src = '/images/placeholder.png';
 };
 </script>
 

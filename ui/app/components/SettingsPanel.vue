@@ -71,17 +71,7 @@
             {{ t('app.settings.appearance') }}
           </h2>
 
-          <UFormField :label="t('app.settings.theme')" class="w-full" :ui="settingsFieldUi">
-            <USelect
-              v-model="themePreference"
-              :items="themeItems"
-              value-key="value"
-              label-key="label"
-              size="md"
-              class="w-full"
-              :ui="{ base: 'w-full' }"
-            />
-          </UFormField>
+          <AppearancePicker v-if="isOpen" :field-ui="settingsFieldUi" />
 
           <UFormField :label="t('common.language')" class="w-full" :ui="settingsFieldUi">
             <USelect
@@ -349,9 +339,6 @@ const props = withDefaults(
 const emitter = defineEmits<{ (e: 'close' | 'reload_bg'): void }>();
 
 const notification = useNotification();
-const color = useColorMode();
-
-type ThemeChoice = 'system' | 'light' | 'dark';
 
 const bg_enable = useStorage<boolean>('random_bg', true);
 const bg_opacity_v2 = useStorage<number>('random_bg_opacity_v2', 0.75);
@@ -384,22 +371,6 @@ const dirtyCloseItems = computed(() => [
   { key: 'player', label: t('app.settings.dirtyVideoPlayer') },
   { key: 'account', label: t('auth.account') },
   { key: 'account-api-key', label: t('auth.apiKeys') },
-]);
-
-const themePreference = computed<ThemeChoice>({
-  get: () => {
-    const value = color.preference;
-    return value === 'light' || value === 'dark' || value === 'system' ? value : 'system';
-  },
-  set: (value) => {
-    color.preference = value;
-  },
-});
-
-const themeItems = computed<Array<{ label: string; value: ThemeChoice }>>(() => [
-  { label: t('app.theme.system'), value: 'system' },
-  { label: t('app.theme.light'), value: 'light' },
-  { label: t('app.theme.dark'), value: 'dark' },
 ]);
 
 const localeItems = computed(() =>

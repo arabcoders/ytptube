@@ -190,27 +190,21 @@
                 :aria-label="`${t('common.playVideo')}: ${downloadTitle(item)}`"
                 @click="playItem(item)"
               >
-                <span
-                  class="play-icon"
-                  :class="{ 'embed-icon': !item.filename }"
-                  aria-hidden="true"
-                >
-                  <UIcon name="i-lucide-play" class="size-6 text-white" />
-                </span>
-                <img
+                <KodamaPlayIcon :embedded="!item.filename" />
+                <MediaThumbnail
                   :src="getHistoryImage(item)"
+                  :fallback="getRemoteImage(item)"
                   alt=""
                   loading="lazy"
-                  @error="onImgError($event, item)"
                 />
               </button>
-              <img
+              <MediaThumbnail
                 v-else
                 :src="getHistoryImage(item)"
+                :fallback="getRemoteImage(item)"
                 alt=""
                 loading="lazy"
                 class="size-full object-cover"
-                @error="onImgError($event, item)"
               />
             </div>
 
@@ -523,13 +517,11 @@
           </template>
         </UAlert>
 
-        <UEmpty
-          v-else
-          icon="i-lucide-triangle-alert"
-          :title="t('common.noItems')"
-          :description="t('history.empty')"
-          class="py-10"
-        />
+        <UEmpty v-else :title="t('common.noItems')" :description="t('history.empty')" class="py-10">
+          <template #leading>
+            <KodamaPose pose="collecting" class="w-24" />
+          </template>
+        </UEmpty>
       </div>
 
       <div v-if="paginationInfo.total_pages > 1" class="flex justify-end pt-2">
@@ -1319,23 +1311,6 @@ const retryItem = async (
   }
 
   await stateStore.addDownload(item_req);
-};
-
-const onImgError = (event: Event, item: StoreItem): void => {
-  const target = event.target as HTMLImageElement;
-  const fallback = item ? getRemoteImage(item, false) || '' : '';
-  const currentSrc = target.getAttribute('src') || '';
-
-  if (target.src.endsWith('/images/placeholder.png')) {
-    return;
-  }
-
-  if (fallback && currentSrc !== uri(fallback)) {
-    target.src = uri(fallback);
-    return;
-  }
-
-  target.src = '/images/placeholder.png';
 };
 
 const downloadSelected = async (): Promise<void> => {

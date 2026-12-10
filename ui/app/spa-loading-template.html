@@ -1,15 +1,15 @@
 <style>
   #ytptube-spa-loading {
     color-scheme: dark;
-    --bg: #08111d;
-    --bg-deep: #0f172a;
-    --panel: rgb(15 23 42 / 0.84);
-    --border: rgb(148 163 184 / 0.16);
+    --bg: var(--theme-background, #08111d);
+    --bg-deep: var(--theme-muted, #0f172a);
+    --panel: var(--theme-panel, rgb(15 23 42 / 0.84));
+    --border: var(--theme-border-subtle, rgb(148 163 184 / 0.16));
     --shadow: rgb(2 6 23 / 0.45);
-    --text: #e7eef9;
-    --muted: #9fb0c7;
-    --accent: #f87171;
-    --accent-soft: rgb(248 113 113 / 0.18);
+    --text: var(--theme-foreground, #e7eef9);
+    --muted: var(--theme-text-muted, #9fb0c7);
+    --accent: var(--theme-action, #f87171);
+    --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
     position: fixed;
     inset: 0;
     padding: 1rem;
@@ -31,15 +31,14 @@
 
   .light #ytptube-spa-loading {
     color-scheme: light;
-    --bg: #edf2f9;
-    --bg-deep: #dbe5f1;
-    --panel: rgb(255 255 255 / 0.84);
-    --border: rgb(15 23 42 / 0.1);
+    --bg: var(--theme-background, #edf2f9);
+    --bg-deep: var(--theme-muted, #dbe5f1);
+    --panel: var(--theme-panel, rgb(255 255 255 / 0.84));
+    --border: var(--theme-border-subtle, rgb(15 23 42 / 0.1));
     --shadow: rgb(15 23 42 / 0.14);
-    --text: #0f172a;
-    --muted: #5b6b80;
-    --accent: #dc2626;
-    --accent-soft: rgb(220 38 38 / 0.18);
+    --text: var(--theme-foreground, #0f172a);
+    --muted: var(--theme-text-muted, #5b6b80);
+    --accent: var(--theme-action, #dc2626);
   }
 
   #ytptube-spa-loading::before {
@@ -73,12 +72,15 @@
     gap: 0.95rem;
   }
 
-  #ytptube-spa-loading .brand img {
-    width: 2.8rem;
-    height: 2.8rem;
+  #ytptube-spa-loading .loading-mascot {
+    width: 6rem;
     flex: none;
+  }
+
+  #ytptube-spa-loading .loading-mascot svg {
+    width: 100%;
+    height: auto;
     display: block;
-    object-fit: contain;
   }
 
   #ytptube-spa-loading .brand-copy {
@@ -90,7 +92,6 @@
     font-size: 0.74rem;
     font-weight: 700;
     letter-spacing: 0.18em;
-    text-transform: uppercase;
     color: var(--muted);
   }
 
@@ -173,7 +174,7 @@
 <div id="ytptube-spa-loading">
   <main class="loading-card" role="status" aria-live="polite" aria-busy="true">
     <div class="brand">
-      <img src="images/favicon.png" alt="" aria-hidden="true" />
+      <div class="ytp-kodama loading-mascot" aria-hidden="true"><!-- kodama-waving --></div>
 
       <div class="brand-copy">
         <p class="label">YTPTube</p>

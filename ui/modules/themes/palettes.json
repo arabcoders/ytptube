@@ -1,0 +1,1134 @@
+[
+  {
+    "id": "alabaster",
+    "name": "Alabaster",
+    "light": {
+      "background": "#f7f7f7",
+      "foreground": "#000000",
+      "action": "#325cc0",
+      "secondary": "#7a3e9d",
+      "info": "#325cc0",
+      "success": "#448c27",
+      "warning": "#b07b00",
+      "error": "#aa3731"
+    },
+    "dark": {
+      "background": "#0e1415",
+      "foreground": "#cecece",
+      "action": "#71ade7",
+      "secondary": "#cc8bc9",
+      "info": "#71ade7",
+      "success": "#95cb82",
+      "warning": "#dfdf8e",
+      "error": "#e06c65"
+    }
+  },
+  {
+    "id": "amoled",
+    "name": "AMOLED",
+    "light": {
+      "background": "#f0f0f0",
+      "foreground": "#0a0a0a",
+      "action": "#6200ff",
+      "secondary": "#ff0080",
+      "info": "#00b0ff",
+      "success": "#00e676",
+      "warning": "#ffab00",
+      "error": "#ff1744"
+    },
+    "dark": {
+      "background": "#000000",
+      "foreground": "#ffffff",
+      "action": "#b388ff",
+      "secondary": "#ff4081",
+      "info": "#18ffff",
+      "success": "#00ff88",
+      "warning": "#ffea00",
+      "error": "#ff1744"
+    }
+  },
+  {
+    "id": "aura",
+    "name": "Aura",
+    "light": {
+      "background": "#f5f0ff",
+      "foreground": "#2d2640",
+      "action": "#a277ff",
+      "secondary": "#d94f4f",
+      "info": "#5bb8d9",
+      "success": "#40bf7a",
+      "warning": "#d9a24a",
+      "error": "#d94f4f"
+    },
+    "dark": {
+      "background": "#15141b",
+      "foreground": "#edecee",
+      "action": "#a277ff",
+      "secondary": "#ff6767",
+      "info": "#82e2ff",
+      "success": "#61ffca",
+      "warning": "#ffca85",
+      "error": "#ff6767"
+    }
+  },
+  {
+    "id": "ayu",
+    "name": "Ayu",
+    "light": {
+      "background": "#fdfaf4",
+      "foreground": "#4f5964",
+      "action": "#4aa8c8",
+      "secondary": "#ef7d71",
+      "info": "#2f9bce",
+      "success": "#5fb978",
+      "warning": "#ea9f41",
+      "error": "#e6656a"
+    },
+    "dark": {
+      "background": "#0f1419",
+      "foreground": "#d6dae0",
+      "action": "#3fb7e3",
+      "secondary": "#f2856f",
+      "info": "#66c6f1",
+      "success": "#78d05c",
+      "warning": "#e4a75c",
+      "error": "#f58572"
+    }
+  },
+  {
+    "id": "carbonfox",
+    "name": "Carbonfox",
+    "light": {
+      "background": "#f4f4f4",
+      "foreground": "#161616",
+      "action": "#0f62fe",
+      "secondary": "#da1e28",
+      "info": "#0043ce",
+      "success": "#198038",
+      "warning": "#f1c21b",
+      "error": "#da1e28"
+    },
+    "dark": {
+      "background": "#393939",
+      "foreground": "#f2f4f8",
+      "action": "#4589ff",
+      "secondary": "#ff8389",
+      "info": "#78a9ff",
+      "success": "#42be65",
+      "warning": "#f1c21b",
+      "error": "#ff8389"
+    }
+  },
+  {
+    "id": "catppuccin-frappe",
+    "name": "Catppuccin Frappe",
+    "light": {
+      "background": "#eff1f5",
+      "foreground": "#4c4f69",
+      "action": "#7287fd",
+      "secondary": "#d20f39",
+      "info": "#04a5e5",
+      "success": "#40a02b",
+      "warning": "#df8e1d",
+      "error": "#d20f39"
+    },
+    "dark": {
+      "background": "#303446",
+      "foreground": "#c6d0f5",
+      "action": "#8caaee",
+      "secondary": "#f4b8e4",
+      "info": "#81c8be",
+      "success": "#a6d189",
+      "warning": "#e5c890",
+      "error": "#e78284"
+    }
+  },
+  {
+    "id": "catppuccin-macchiato",
+    "name": "Catppuccin Macchiato",
+    "light": {
+      "background": "#eff1f5",
+      "foreground": "#4c4f69",
+      "action": "#8839ef",
+      "secondary": "#7287fd",
+      "info": "#1e66f5",
+      "success": "#40a02b",
+      "warning": "#df8e1d",
+      "error": "#d20f39",
+      "surfaces": { "muted": "#e6e9ef", "panel": "#e6e9ef", "selected": "#ccd0da" }
+    },
+    "dark": {
+      "background": "#24273a",
+      "foreground": "#cad3f5",
+      "action": "#c6a0f6",
+      "secondary": "#b7bdf8",
+      "info": "#8aadf4",
+      "success": "#a6da95",
+      "warning": "#eed49f",
+      "error": "#ed8796",
+      "surfaces": { "muted": "#1e2030", "panel": "#363a4f", "selected": "#494d64" }
+    }
+  },
+  {
+    "id": "catppuccin",
+    "name": "Catppuccin",
+    "light": {
+      "background": "#eff1f5",
+      "foreground": "#4c4f69",
+      "action": "#7287fd",
+      "secondary": "#d20f39",
+      "info": "#04a5e5",
+      "success": "#40a02b",
+      "warning": "#df8e1d",
+      "error": "#d20f39"
+    },
+    "dark": {
+      "background": "#1e1e2e",
+      "foreground": "#cdd6f4",
+      "action": "#b4befe",
+      "secondary": "#f38ba8",
+      "info": "#89dceb",
+      "success": "#a6e3a1",
+      "warning": "#f9e2af",
+      "error": "#f38ba8"
+    }
+  },
+  {
+    "id": "cobalt2",
+    "name": "Cobalt2",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#193549",
+      "action": "#0066cc",
+      "secondary": "#00acc1",
+      "info": "#ff5722",
+      "success": "#4caf50",
+      "warning": "#ff9800",
+      "error": "#e91e63"
+    },
+    "dark": {
+      "background": "#193549",
+      "foreground": "#ffffff",
+      "action": "#0088ff",
+      "secondary": "#2affdf",
+      "info": "#ff9d00",
+      "success": "#9eff80",
+      "warning": "#ffc600",
+      "error": "#ff0088"
+    }
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor",
+    "light": {
+      "background": "#fcfcfc",
+      "foreground": "#141414",
+      "action": "#206595",
+      "secondary": "#6f9ba6",
+      "info": "#3c7cab",
+      "success": "#1f8a65",
+      "warning": "#db704b",
+      "error": "#cf2d56"
+    },
+    "dark": {
+      "background": "#181818",
+      "foreground": "#e4e4e4",
+      "action": "#82D2CE",
+      "secondary": "#88c0d0",
+      "info": "#81a1c1",
+      "success": "#3fa266",
+      "warning": "#f1b467",
+      "error": "#e34671"
+    }
+  },
+  {
+    "id": "cyberdream",
+    "name": "Cyberdream",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#16181a",
+      "action": "#0057d1",
+      "secondary": "#a018ff",
+      "info": "#008c99",
+      "success": "#008b0c",
+      "warning": "#997b00",
+      "error": "#d11500"
+    },
+    "dark": {
+      "background": "#16181a",
+      "foreground": "#ffffff",
+      "action": "#5ea1ff",
+      "secondary": "#bd5eff",
+      "info": "#5ef1ff",
+      "success": "#5eff6c",
+      "warning": "#f1ff5e",
+      "error": "#ff6e5e"
+    }
+  },
+  {
+    "id": "dracula",
+    "name": "Dracula",
+    "light": {
+      "background": "#f8f8f2",
+      "foreground": "#1f1f2f",
+      "action": "#7c6bf5",
+      "secondary": "#d16090",
+      "info": "#1d7fc5",
+      "success": "#2fbf71",
+      "warning": "#f7a14d",
+      "error": "#d9536f"
+    },
+    "dark": {
+      "background": "#1d1e28",
+      "foreground": "#f8f8f2",
+      "action": "#bd93f9",
+      "secondary": "#ff79c6",
+      "info": "#8be9fd",
+      "success": "#50fa7b",
+      "warning": "#ffb86c",
+      "error": "#ff5555"
+    }
+  },
+  {
+    "id": "dune",
+    "name": "Dune",
+    "light": {
+      "background": "#f6ebd2",
+      "foreground": "#261e0c",
+      "action": "#825600",
+      "secondary": "#963919",
+      "info": "#1a626b",
+      "success": "#32662e",
+      "warning": "#8c5200",
+      "error": "#ad261f"
+    },
+    "dark": {
+      "background": "#1b1811",
+      "foreground": "#f0e9d6",
+      "action": "#e6b450",
+      "secondary": "#e8835c",
+      "info": "#73c4c9",
+      "success": "#95c76f",
+      "warning": "#f2c45a",
+      "error": "#eb6b5e"
+    }
+  },
+  {
+    "id": "eink",
+    "name": "E-Ink",
+    "light": {
+      "background": "#ebe9e2",
+      "foreground": "#141413",
+      "action": "#3b3b3e",
+      "secondary": "#4d4d52",
+      "info": "#3b3b3e",
+      "success": "#285238",
+      "warning": "#634c1e",
+      "error": "#732929"
+    },
+    "dark": {
+      "background": "#171716",
+      "foreground": "#e6e5e0",
+      "action": "#a8a8ad",
+      "secondary": "#c2c2c7",
+      "info": "#a8a8ad",
+      "success": "#8ab89a",
+      "warning": "#c9b382",
+      "error": "#cf8a8a"
+    }
+  },
+  {
+    "id": "espresso",
+    "name": "Espresso",
+    "light": {
+      "background": "#f1e4d3",
+      "foreground": "#291a10",
+      "action": "#964b18",
+      "secondary": "#7a354e",
+      "info": "#266170",
+      "success": "#2e6b35",
+      "warning": "#855206",
+      "error": "#a6281e"
+    },
+    "dark": {
+      "background": "#1e1612",
+      "foreground": "#efe1d4",
+      "action": "#e09052",
+      "secondary": "#d98ca3",
+      "info": "#7ec2cf",
+      "success": "#8ec479",
+      "warning": "#e8bd70",
+      "error": "#e86f61"
+    }
+  },
+  {
+    "id": "everforest",
+    "name": "Everforest",
+    "light": {
+      "background": "#fdf6e3",
+      "foreground": "#5c6a72",
+      "action": "#8da101",
+      "secondary": "#df69ba",
+      "info": "#35a77c",
+      "success": "#8da101",
+      "warning": "#f57d26",
+      "error": "#f85552"
+    },
+    "dark": {
+      "background": "#2d353b",
+      "foreground": "#d3c6aa",
+      "action": "#a7c080",
+      "secondary": "#d699b6",
+      "info": "#83c092",
+      "success": "#a7c080",
+      "warning": "#e69875",
+      "error": "#e67e80"
+    }
+  },
+  {
+    "id": "flexoki",
+    "name": "Flexoki",
+    "light": {
+      "background": "#FFFCF0",
+      "foreground": "#100F0F",
+      "action": "#205EA6",
+      "secondary": "#BC5215",
+      "info": "#24837B",
+      "success": "#66800B",
+      "warning": "#BC5215",
+      "error": "#AF3029"
+    },
+    "dark": {
+      "background": "#100F0F",
+      "foreground": "#CECDC3",
+      "action": "#4385BE",
+      "secondary": "#8B7EC8",
+      "info": "#3AA99F",
+      "success": "#879A39",
+      "warning": "#DA702C",
+      "error": "#D14D41"
+    }
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#24292f",
+      "action": "#0969da",
+      "secondary": "#1b7c83",
+      "info": "#bc4c00",
+      "success": "#1a7f37",
+      "warning": "#9a6700",
+      "error": "#cf222e"
+    },
+    "dark": {
+      "background": "#0d1117",
+      "foreground": "#c9d1d9",
+      "action": "#58a6ff",
+      "secondary": "#39c5cf",
+      "info": "#d29922",
+      "success": "#3fb950",
+      "warning": "#e3b341",
+      "error": "#f85149"
+    }
+  },
+  {
+    "id": "gruvbox",
+    "name": "Gruvbox",
+    "light": {
+      "background": "#fbf1c7",
+      "foreground": "#3c3836",
+      "action": "#076678",
+      "secondary": "#9d0006",
+      "info": "#8f3f71",
+      "success": "#79740e",
+      "warning": "#b57614",
+      "error": "#9d0006"
+    },
+    "dark": {
+      "background": "#282828",
+      "foreground": "#ebdbb2",
+      "action": "#83a598",
+      "secondary": "#fb4934",
+      "info": "#d3869b",
+      "success": "#b8bb26",
+      "warning": "#fabd2f",
+      "error": "#fb4934"
+    }
+  },
+  {
+    "id": "kanagawa",
+    "name": "Kanagawa",
+    "light": {
+      "background": "#F2E9DE",
+      "foreground": "#54433A",
+      "action": "#2D4F67",
+      "secondary": "#D27E99",
+      "info": "#4d699b",
+      "success": "#6f894e",
+      "warning": "#cc6d00",
+      "error": "#E82424"
+    },
+    "dark": {
+      "background": "#1F1F28",
+      "foreground": "#DCD7BA",
+      "action": "#7E9CD8",
+      "secondary": "#D27E99",
+      "info": "#76946A",
+      "success": "#98BB6C",
+      "warning": "#D7A657",
+      "error": "#E82424"
+    }
+  },
+  {
+    "id": "lucent-orng",
+    "name": "Lucent Orng",
+    "light": {
+      "background": "#fff5f0",
+      "foreground": "#1a1a1a",
+      "action": "#EC5B2B",
+      "secondary": "#c94d24",
+      "info": "#318795",
+      "success": "#0062d1",
+      "warning": "#EC5B2B",
+      "error": "#d1383d"
+    },
+    "dark": {
+      "background": "#2a1a15",
+      "foreground": "#eeeeee",
+      "action": "#EC5B2B",
+      "secondary": "#FFF7F1",
+      "info": "#56b6c2",
+      "success": "#6ba1e6",
+      "warning": "#EC5B2B",
+      "error": "#e06c75"
+    }
+  },
+  {
+    "id": "material",
+    "name": "Material",
+    "light": {
+      "background": "#fafafa",
+      "foreground": "#263238",
+      "action": "#39adb5",
+      "secondary": "#39adb5",
+      "info": "#f4511e",
+      "success": "#91b859",
+      "warning": "#ffb300",
+      "error": "#e53935"
+    },
+    "dark": {
+      "background": "#263238",
+      "foreground": "#eeffff",
+      "action": "#89ddff",
+      "secondary": "#89ddff",
+      "info": "#ffcb6b",
+      "success": "#c3e88d",
+      "warning": "#ffcb6b",
+      "error": "#f07178"
+    }
+  },
+  {
+    "id": "matrix",
+    "name": "Matrix",
+    "light": {
+      "background": "#eef3ea",
+      "foreground": "#203022",
+      "action": "#30b3ff",
+      "secondary": "#c770ff",
+      "info": "#30b3ff",
+      "success": "#1cc24b",
+      "warning": "#e6ff57",
+      "error": "#ff4b4b"
+    },
+    "dark": {
+      "background": "#0a0e0a",
+      "foreground": "#62ff94",
+      "action": "#30b3ff",
+      "secondary": "#c770ff",
+      "info": "#30b3ff",
+      "success": "#62ff94",
+      "warning": "#e6ff57",
+      "error": "#ff4b4b"
+    }
+  },
+  {
+    "id": "mercury",
+    "name": "Mercury",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#363644",
+      "action": "#465bd1",
+      "secondary": "#8da4f5",
+      "info": "#007f95",
+      "success": "#036e43",
+      "warning": "#a44200",
+      "error": "#b0175f"
+    },
+    "dark": {
+      "background": "#171721",
+      "foreground": "#dddde5",
+      "action": "#8da4f5",
+      "secondary": "#8da4f5",
+      "info": "#77becf",
+      "success": "#77c599",
+      "warning": "#fc9b6f",
+      "error": "#fc92b4"
+    }
+  },
+  {
+    "id": "modus",
+    "name": "Modus",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#000000",
+      "action": "#0031a9",
+      "secondary": "#531ab6",
+      "info": "#005e8b",
+      "success": "#006800",
+      "warning": "#6f5500",
+      "error": "#a60000"
+    },
+    "dark": {
+      "background": "#000000",
+      "foreground": "#ffffff",
+      "action": "#2fafff",
+      "secondary": "#b6a0ff",
+      "info": "#00d3d0",
+      "success": "#44bc44",
+      "warning": "#d0bc00",
+      "error": "#ff5f59"
+    }
+  },
+  {
+    "id": "monokai",
+    "name": "Monokai",
+    "light": {
+      "background": "#fdf8ec",
+      "foreground": "#292318",
+      "action": "#bf7bff",
+      "secondary": "#d9487c",
+      "info": "#2d9ad7",
+      "success": "#4fb54b",
+      "warning": "#f1a948",
+      "error": "#e54b4b"
+    },
+    "dark": {
+      "background": "#272822",
+      "foreground": "#f8f8f2",
+      "action": "#ae81ff",
+      "secondary": "#f92672",
+      "info": "#66d9ef",
+      "success": "#a6e22e",
+      "warning": "#fd971f",
+      "error": "#f92672"
+    }
+  },
+  {
+    "id": "nightowl",
+    "name": "Night Owl",
+    "light": {
+      "background": "#f0f0f0",
+      "foreground": "#403f53",
+      "action": "#4876d6",
+      "secondary": "#aa0982",
+      "info": "#4876d6",
+      "success": "#2aa298",
+      "warning": "#c96765",
+      "error": "#de3d3b"
+    },
+    "dark": {
+      "background": "#011627",
+      "foreground": "#d6deeb",
+      "action": "#82aaff",
+      "secondary": "#f78c6c",
+      "info": "#82aaff",
+      "success": "#c5e478",
+      "warning": "#ecc48d",
+      "error": "#ef5350"
+    }
+  },
+  {
+    "id": "nord",
+    "name": "Nord",
+    "light": {
+      "background": "#eceff4",
+      "foreground": "#2e3440",
+      "action": "#5e81ac",
+      "secondary": "#bf616a",
+      "info": "#81a1c1",
+      "success": "#8fbcbb",
+      "warning": "#d08770",
+      "error": "#bf616a"
+    },
+    "dark": {
+      "background": "#2e3440",
+      "foreground": "#e5e9f0",
+      "action": "#88c0d0",
+      "secondary": "#d57780",
+      "info": "#81a1c1",
+      "success": "#a3be8c",
+      "warning": "#d08770",
+      "error": "#bf616a"
+    }
+  },
+  {
+    "id": "oc-2",
+    "name": "OpenCode",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#161616",
+      "action": "#3b5cf6",
+      "secondary": "#dcde8d",
+      "info": "#a753ae",
+      "success": "#12c905",
+      "warning": "#ffdc17",
+      "error": "#fc533a",
+      "surfaces": { "muted": "#fafafa", "panel": "#f2f2f2", "selected": "#eeeeee" }
+    },
+    "dark": {
+      "background": "#161616",
+      "foreground": "#fafafa",
+      "action": "#a2bcff",
+      "secondary": "#fab283",
+      "info": "#edb2f1",
+      "success": "#12c905",
+      "warning": "#fcd53a",
+      "error": "#fc533a",
+      "surfaces": { "muted": "#242424", "panel": "#2e2e2e", "selected": "#3a3a3a" }
+    }
+  },
+  {
+    "id": "one-dark",
+    "name": "One Dark",
+    "light": {
+      "background": "#fafafa",
+      "foreground": "#383a42",
+      "action": "#4078f2",
+      "secondary": "#0184bc",
+      "info": "#986801",
+      "success": "#50a14f",
+      "warning": "#c18401",
+      "error": "#e45649"
+    },
+    "dark": {
+      "background": "#282c34",
+      "foreground": "#abb2bf",
+      "action": "#61afef",
+      "secondary": "#56b6c2",
+      "info": "#d19a66",
+      "success": "#98c379",
+      "warning": "#e5c07b",
+      "error": "#e06c75"
+    }
+  },
+  {
+    "id": "onedarkpro",
+    "name": "One Dark Pro",
+    "light": {
+      "background": "#f5f6f8",
+      "foreground": "#2b303b",
+      "action": "#528bff",
+      "secondary": "#d85462",
+      "info": "#61afef",
+      "success": "#4fa66d",
+      "warning": "#d19a66",
+      "error": "#e06c75"
+    },
+    "dark": {
+      "background": "#1e222a",
+      "foreground": "#abb2bf",
+      "action": "#61afef",
+      "secondary": "#e06c75",
+      "info": "#56b6c2",
+      "success": "#98c379",
+      "warning": "#e5c07b",
+      "error": "#e06c75"
+    }
+  },
+  {
+    "id": "orng",
+    "name": "Orng",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#1a1a1a",
+      "action": "#EC5B2B",
+      "secondary": "#c94d24",
+      "info": "#318795",
+      "success": "#0062d1",
+      "warning": "#EC5B2B",
+      "error": "#d1383d"
+    },
+    "dark": {
+      "background": "#0a0a0a",
+      "foreground": "#eeeeee",
+      "action": "#EC5B2B",
+      "secondary": "#FFF7F1",
+      "info": "#56b6c2",
+      "success": "#6ba1e6",
+      "warning": "#EC5B2B",
+      "error": "#e06c75"
+    }
+  },
+  {
+    "id": "osaka-jade",
+    "name": "Osaka Jade",
+    "light": {
+      "background": "#F6F5DD",
+      "foreground": "#111c18",
+      "action": "#1faa90",
+      "secondary": "#3d7a52",
+      "info": "#1faa90",
+      "success": "#3d7a52",
+      "warning": "#b5a020",
+      "error": "#c7392d"
+    },
+    "dark": {
+      "background": "#111c18",
+      "foreground": "#C1C497",
+      "action": "#8CD3CB",
+      "secondary": "#549e6a",
+      "info": "#2DD5B7",
+      "success": "#549e6a",
+      "warning": "#E5C736",
+      "error": "#FF5345"
+    }
+  },
+  {
+    "id": "oxocarbon",
+    "name": "Oxocarbon",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#161616",
+      "action": "#0f62fe",
+      "secondary": "#673ab7",
+      "info": "#007d79",
+      "success": "#198038",
+      "warning": "#9f5400",
+      "error": "#c81e6b"
+    },
+    "dark": {
+      "background": "#161616",
+      "foreground": "#f2f4f8",
+      "action": "#33b1ff",
+      "secondary": "#be95ff",
+      "info": "#3ddbd9",
+      "success": "#42be65",
+      "warning": "#f1c21b",
+      "error": "#ee5396"
+    }
+  },
+  {
+    "id": "palenight",
+    "name": "Palenight",
+    "light": {
+      "background": "#fafafa",
+      "foreground": "#292d3e",
+      "action": "#4976eb",
+      "secondary": "#00acc1",
+      "info": "#f4511e",
+      "success": "#91b859",
+      "warning": "#ffb300",
+      "error": "#e53935"
+    },
+    "dark": {
+      "background": "#292d3e",
+      "foreground": "#a6accd",
+      "action": "#82aaff",
+      "secondary": "#89ddff",
+      "info": "#f78c6c",
+      "success": "#c3e88d",
+      "warning": "#ffcb6b",
+      "error": "#f07178"
+    }
+  },
+  {
+    "id": "poimandres",
+    "name": "Poimandres",
+    "light": {
+      "background": "#e8f0fa",
+      "foreground": "#182436",
+      "action": "#1a6fb5",
+      "secondary": "#a83b72",
+      "info": "#1f7296",
+      "success": "#137a65",
+      "warning": "#946b00",
+      "error": "#b5386c"
+    },
+    "dark": {
+      "background": "#1b1e28",
+      "foreground": "#e4f0fb",
+      "action": "#5de4c7",
+      "secondary": "#add7ff",
+      "info": "#89ddff",
+      "success": "#5de4c7",
+      "warning": "#fffac2",
+      "error": "#d0679d"
+    }
+  },
+  {
+    "id": "rosepine",
+    "name": "Rose Pine",
+    "light": {
+      "background": "#faf4ed",
+      "foreground": "#575279",
+      "action": "#31748f",
+      "secondary": "#d7827e",
+      "info": "#56949f",
+      "success": "#286983",
+      "warning": "#ea9d34",
+      "error": "#b4637a"
+    },
+    "dark": {
+      "background": "#191724",
+      "foreground": "#e0def4",
+      "action": "#9ccfd8",
+      "secondary": "#ebbcba",
+      "info": "#9ccfd8",
+      "success": "#31748f",
+      "warning": "#f6c177",
+      "error": "#eb6f92"
+    }
+  },
+  {
+    "id": "sakura",
+    "name": "Sakura",
+    "light": {
+      "background": "#fde8f0",
+      "foreground": "#301122",
+      "action": "#c22575",
+      "secondary": "#8f2d8c",
+      "info": "#9e2b82",
+      "success": "#1e754c",
+      "warning": "#945a00",
+      "error": "#c41d46"
+    },
+    "dark": {
+      "background": "#24141f",
+      "foreground": "#f9e8f1",
+      "action": "#f26cb2",
+      "secondary": "#d58cff",
+      "info": "#ffa6d8",
+      "success": "#7ddba6",
+      "warning": "#f5c77e",
+      "error": "#ff6b8b"
+    }
+  },
+  {
+    "id": "shadesofpurple",
+    "name": "Shades of Purple",
+    "light": {
+      "background": "#f7ebff",
+      "foreground": "#3b2c59",
+      "action": "#7a5af8",
+      "secondary": "#ff6bd5",
+      "info": "#62d4ff",
+      "success": "#3dd598",
+      "warning": "#f7c948",
+      "error": "#ff6bd5"
+    },
+    "dark": {
+      "background": "#1a102b",
+      "foreground": "#f5f0ff",
+      "action": "#c792ff",
+      "secondary": "#ff7ac6",
+      "info": "#7dd4ff",
+      "success": "#7be0b0",
+      "warning": "#ffd580",
+      "error": "#ff7ac6"
+    }
+  },
+  {
+    "id": "solarized",
+    "name": "Solarized",
+    "light": {
+      "background": "#fdf6e3",
+      "foreground": "#586e75",
+      "action": "#268bd2",
+      "secondary": "#d33682",
+      "info": "#2aa198",
+      "success": "#859900",
+      "warning": "#b58900",
+      "error": "#dc322f"
+    },
+    "dark": {
+      "background": "#002b36",
+      "foreground": "#93a1a1",
+      "action": "#6c71c4",
+      "secondary": "#d33682",
+      "info": "#2aa198",
+      "success": "#859900",
+      "warning": "#b58900",
+      "error": "#dc322f"
+    }
+  },
+  {
+    "id": "synthwave84",
+    "name": "Synthwave '84",
+    "light": {
+      "background": "#fafafa",
+      "foreground": "#262335",
+      "action": "#00bcd4",
+      "secondary": "#9c27b0",
+      "info": "#ff5722",
+      "success": "#4caf50",
+      "warning": "#ff9800",
+      "error": "#f44336"
+    },
+    "dark": {
+      "background": "#262335",
+      "foreground": "#ffffff",
+      "action": "#36f9f6",
+      "secondary": "#b084eb",
+      "info": "#ff8b39",
+      "success": "#72f1b8",
+      "warning": "#fede5d",
+      "error": "#fe4450"
+    }
+  },
+  {
+    "id": "tokyonight",
+    "name": "Tokyonight",
+    "light": {
+      "background": "#e1e2e7",
+      "foreground": "#273153",
+      "action": "#2e7de9",
+      "secondary": "#b15c00",
+      "info": "#007197",
+      "success": "#587539",
+      "warning": "#8c6c3e",
+      "error": "#c94060"
+    },
+    "dark": {
+      "background": "#1a1b26",
+      "foreground": "#c0caf5",
+      "action": "#7aa2f7",
+      "secondary": "#ff9e64",
+      "info": "#7dcfff",
+      "success": "#9ece6a",
+      "warning": "#e0af68",
+      "error": "#f7768e"
+    }
+  },
+  {
+    "id": "vercel",
+    "name": "Vercel",
+    "light": {
+      "background": "#FFFFFF",
+      "foreground": "#171717",
+      "action": "#0070F3",
+      "secondary": "#8E4EC6",
+      "info": "#0070F3",
+      "success": "#388E3C",
+      "warning": "#FF9500",
+      "error": "#DC3545"
+    },
+    "dark": {
+      "background": "#000000",
+      "foreground": "#EDEDED",
+      "action": "#52A8FF",
+      "secondary": "#8E4EC6",
+      "info": "#52A8FF",
+      "success": "#46A758",
+      "warning": "#FFB224",
+      "error": "#E5484D"
+    }
+  },
+  {
+    "id": "vesper",
+    "name": "Vesper",
+    "light": {
+      "background": "#f5f4f2",
+      "foreground": "#101010",
+      "action": "#9c5319",
+      "secondary": "#b32424",
+      "info": "#256d85",
+      "success": "#117e69",
+      "warning": "#a65a17",
+      "error": "#c23030"
+    },
+    "dark": {
+      "background": "#101010",
+      "foreground": "#ffffff",
+      "action": "#FFC799",
+      "secondary": "#FF8080",
+      "info": "#FFC799",
+      "success": "#99FFE4",
+      "warning": "#FFC799",
+      "error": "#FF8080"
+    }
+  },
+  {
+    "id": "vscode",
+    "name": "VS Code",
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#1f1f1f",
+      "action": "#005fb8",
+      "secondary": "#af00db",
+      "info": "#005fb8",
+      "success": "#1a7f37",
+      "warning": "#9a6700",
+      "error": "#d1242f"
+    },
+    "dark": {
+      "background": "#1f1f1f",
+      "foreground": "#cccccc",
+      "action": "#0078d4",
+      "secondary": "#c586c0",
+      "info": "#3794ff",
+      "success": "#4ec9b0",
+      "warning": "#cca700",
+      "error": "#f14c4c"
+    }
+  },
+  {
+    "id": "witchhazel",
+    "name": "Witch Hazel",
+    "light": {
+      "background": "#f1e6fb",
+      "foreground": "#251638",
+      "action": "#732bc4",
+      "secondary": "#ad1f73",
+      "info": "#126682",
+      "success": "#177050",
+      "warning": "#8a5700",
+      "error": "#b51e49"
+    },
+    "dark": {
+      "background": "#282236",
+      "foreground": "#f8f8f2",
+      "action": "#ceb1ff",
+      "secondary": "#ffb8d1",
+      "info": "#1bc5e0",
+      "success": "#c2ffdf",
+      "warning": "#fff352",
+      "error": "#ff6e8e"
+    }
+  },
+  {
+    "id": "zenburn",
+    "name": "Zenburn",
+    "light": {
+      "background": "#ffffef",
+      "foreground": "#3f3f3f",
+      "action": "#5f7f8f",
+      "secondary": "#5f8f8f",
+      "info": "#8f7f5f",
+      "success": "#5f8f5f",
+      "warning": "#8f8f5f",
+      "error": "#8f5f5f"
+    },
+    "dark": {
+      "background": "#3f3f3f",
+      "foreground": "#dcdccc",
+      "action": "#8cd0d3",
+      "secondary": "#93e0e3",
+      "info": "#dfaf8f",
+      "success": "#7f9f7f",
+      "warning": "#f0dfaf",
+      "error": "#cc9393"
+    }
+  }
+]

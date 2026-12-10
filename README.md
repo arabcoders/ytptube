@@ -1,5 +1,7 @@
 # YTPTube
 
+![Kodama, the YTPTube mascot. Find it. Keep it.](docs/brand/banner.png)
+
 ![Build Status](https://github.com/arabcoders/ytptube/actions/workflows/main.yml/badge.svg)
 ![MIT License](https://img.shields.io/github/license/arabcoders/ytptube.svg)
 ![Docker Pulls](https://img.shields.io/docker/pulls/arabcoders/ytptube.svg)
@@ -27,11 +29,11 @@ See [Features](docs/features.md) for the full workflow.
 
 Standard interface:
 
-![Standard interface](https://raw.githubusercontent.com/ArabCoders/ytptube/dev/sc_short.jpg)
+![YTPTube download history with Kodama play buttons](sc_short.jpg)
 
 Simple mode:
 
-![Simple mode](https://raw.githubusercontent.com/ArabCoders/ytptube/dev/sc_simple.jpg)
+![Simple mode with the download form, queue, and history](sc_simple.jpg)
 
 The interface is available in English, العربية, Français, 中文, and 日本語. See the [language FAQ](FAQ.md#how-do-i-change-the-ui-language).
 
@@ -46,6 +48,7 @@ The interface is available in English, العربية, Français, 中文, and �
 - Browser extension ([source](webext/)) for [Firefox desktop and Android](https://addons.mozilla.org/en-US/firefox/addon/ytptube-extension/) and [Chrome/Chromium](https://chromewebstore.google.com/detail/ytptube-extension/kiepfnpeflemfokokgjiaelddchglfil)
 - [iOS Shortcuts](docs/features.md#send-links-to-ytptube), a [bookmarklet](FAQ.md#simple-bookmarklet), and an [HTTP API](API.md)
 - A file browser and built-in player with external sidecar subtitle support and optional file action controls
+- [47 additional themes](docs/features.md#themes) with light and dark variants and live previews
 - Kodi-style TV and movie NFO sidecars, `.info.json` metadata, artwork, and media library naming
 - curl-cffi impersonation and a bundled PO-token provider
 - An optional browser extraction over existing Chrome instance

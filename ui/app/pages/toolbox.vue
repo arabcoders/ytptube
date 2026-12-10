@@ -207,11 +207,14 @@
       />
       <UEmpty
         v-else-if="!error && !items.length"
-        icon="i-lucide-wrench"
         :title="t('common.noItems')"
         :description="t('common.empty')"
         size="sm"
-      />
+      >
+        <template #leading>
+          <KodamaPose pose="developer" class="w-24" />
+        </template>
+      </UEmpty>
 
       <div
         v-if="filtered.length > 0 && !query && paging && paging.total_pages > 1"

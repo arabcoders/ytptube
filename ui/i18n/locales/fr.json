@@ -218,7 +218,6 @@
     "subtitlesOff": "Sous-titres désactivés",
     "lookingForSubtitles": "Recherche de sous-titres correspondants...",
     "keyboardShortcuts": "Raccourcis clavier",
-    "notDownloaded": "Pas encore téléchargé.",
     "shutdownInProgress": "Arrêt en cours",
     "goodbye": "Au revoir !",
     "shuttingDown": "YTPTube est en cours d'arrêt.",
@@ -837,6 +836,8 @@
       "versionUnknown": "inconnue"
     },
     "theme": {
+      "colorMode": "Mode de couleur",
+      "default": "YTPTube (par défaut)",
       "dark": "Sombre",
       "light": "Clair",
       "system": "Système"
@@ -1016,6 +1017,8 @@
   "tasks": {
     "description": "Mettre en file les playlists/chaînes pour un téléchargement automatique à des intervalles spécifiés.",
     "task": "Tâche",
+    "empty": "Aucune tâche pour le moment",
+    "create": "Créer une tâche",
     "timer": "Minuteur",
     "autoStartYes": "Démarrage automatique : Oui",
     "autoStartNo": "Démarrage automatique : Non",

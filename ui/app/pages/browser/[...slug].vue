@@ -280,11 +280,14 @@
 
     <UEmpty
       v-else-if="!hasItems"
-      icon="i-lucide-folder-open"
       :title="t('files.noContent')"
       :description="t('files.empty')"
       size="sm"
-    />
+    >
+      <template #leading>
+        <KodamaPose pose="organizing" class="w-24" />
+      </template>
+    </UEmpty>
 
     <UAlert
       v-if="!controlEnabled"

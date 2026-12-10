@@ -24,7 +24,7 @@ export type DocsEntry = {
   sidebarVisible: boolean;
 };
 
-const DOCS_ASSETS = ['sc_short.jpg', 'sc_simple.jpg'] as const;
+const DOCS_ASSETS = ['sc_short.jpg', 'sc_simple.jpg', 'docs/brand/banner.png'] as const;
 const RAW_ASSET_PATH = 'ArabCoders/ytptube/dev/';
 const DOCS_ENTRIES: DocsEntry[] = [
   {
@@ -248,7 +248,7 @@ const resolveDocsLink = (
   };
 };
 
-const resolveDocsImageSrc = (href: string, source?: string): string => {
+const resolveDocsImageSrc = (href: string, source?: string, baseURL = '/'): string => {
   const url = resolveSourceUrl(href, source);
   const path = url.pathname.slice(1);
   const asset =
@@ -256,7 +256,9 @@ const resolveDocsImageSrc = (href: string, source?: string): string => {
       ? path.slice(RAW_ASSET_PATH.length)
       : path;
 
-  return DOCS_ASSETS.includes(asset as (typeof DOCS_ASSETS)[number]) ? `/api/docs/${asset}` : href;
+  return DOCS_ASSETS.includes(asset as (typeof DOCS_ASSETS)[number])
+    ? `${baseURL.replace(/\/$/, '')}/api/docs/${asset}`
+    : href;
 };
 
 export { DOCS_ENTRIES, getDocsEntryBySlug, getDocsGroups, resolveDocsImageSrc, resolveDocsLink };

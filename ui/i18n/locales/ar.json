@@ -218,7 +218,6 @@
     "subtitlesOff": "الترجمة معطلة",
     "lookingForSubtitles": "جاري البحث عن ترجمات مطابقة...",
     "keyboardShortcuts": "اختصارات لوحة المفاتيح",
-    "notDownloaded": "لم يتم التنزيل بعد.",
     "shutdownInProgress": "جارِ إيقاف التشغيل",
     "goodbye": "إلى اللقاء!",
     "shuttingDown": "جارِ إيقاف تشغيل YTPTube.",
@@ -837,6 +836,8 @@
       "versionUnknown": "غير معروف"
     },
     "theme": {
+      "colorMode": "وضع الألوان",
+      "default": "YTPTube (الافتراضي)",
       "dark": "داكن",
       "light": "فاتح",
       "system": "النظام"
@@ -1016,6 +1017,8 @@
   "tasks": {
     "description": "جدولة قوائم التشغيل/القنوات للتنزيل التلقائي في أوقات محددة.",
     "task": "المهمة",
+    "empty": "لا توجد مهام بعد",
+    "create": "إنشاء مهمة",
     "timer": "الموقت",
     "autoStartYes": "بدء تلقائي: نعم",
     "autoStartNo": "بدء تلقائي: لا",

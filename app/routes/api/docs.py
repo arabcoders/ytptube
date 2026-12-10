@@ -20,6 +20,7 @@ STATIC_FILES: set[str] = {
     "sc_short.jpg",
     "sc_simple.jpg",
     "docs/README.md",
+    "docs/brand/banner.png",
     "docs/features.md",
     "docs/authentication.md",
     "docs/native-builds.md",

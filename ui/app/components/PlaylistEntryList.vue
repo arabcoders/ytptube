@@ -22,12 +22,11 @@
             :disabled="disabled"
             @update:model-value="$emit('toggle', entry.key, $event)"
           />
-          <img
-            :src="entry.thumbnail || '/images/placeholder.png'"
+          <MediaThumbnail
+            :src="entry.thumbnail"
             alt=""
             class="aspect-video w-24 shrink-0 rounded-md object-cover sm:w-32"
             loading="lazy"
-            @error="useFallbackImage"
           />
           <div class="min-w-0 flex-1 space-y-1">
             <span v-if="selectable" class="block text-sm font-medium text-default">
@@ -124,10 +123,5 @@ const formatPublished = (value: string, full: boolean = false): string => {
   return full
     ? formatDateTime(date, locale.value, { seconds: true })
     : formatDateOnly(date, locale.value);
-};
-
-const useFallbackImage = (event: Event): void => {
-  const image = event.target as HTMLImageElement;
-  if (!image.src.endsWith('/images/placeholder.png')) image.src = '/images/placeholder.png';
 };
 </script>

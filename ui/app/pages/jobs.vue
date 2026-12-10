@@ -109,11 +109,14 @@
     />
     <UEmpty
       v-else-if="!lastError && jobs.length === 0"
-      :icon="pageShell.icon"
       :title="t('common.noItems')"
       :description="t('common.empty')"
       size="sm"
-    />
+    >
+      <template #leading>
+        <KodamaPose pose="sleeping" class="w-24" />
+      </template>
+    </UEmpty>
     <div v-if="filteredJobs.length" class="ytp-card divide-y divide-default">
       <article
         v-for="job in filteredJobs"

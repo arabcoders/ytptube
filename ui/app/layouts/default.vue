@@ -34,11 +34,7 @@
                   <span
                     class="relative inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-default bg-elevated/80 shadow-sm"
                   >
-                    <img
-                      :src="uri('/images/favicon.png')"
-                      alt="YTPTube"
-                      class="size-7 rounded-md object-contain"
-                    />
+                    <img :src="uri('/favicon.svg')" alt="" class="size-8 object-contain" />
                     <span
                       aria-hidden="true"
                       class="absolute inset-e-0 bottom-0 size-2.5 rounded-full ring-2 ring-default"
@@ -102,7 +98,7 @@
                       <span class="hidden xl:inline">{{ t('common.reconnect') }}</span>
                     </UButton>
                     <NotifyDropdown />
-                    <ThemeButton square :show-label="false" />
+                    <AppearanceMenu />
 
                     <UTooltip :text="t('app.search')">
                       <UButton
@@ -146,38 +142,7 @@
                     :style="{ backgroundImage: `url(${bgSrc})` }"
                   />
                   <div class="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-4">
-                    <div
-                      v-if="newVersionIsAvailable"
-                      class="ytp-card flex flex-wrap items-center gap-x-4 gap-y-3 border-success/35 bg-success/10 px-3 py-2.5 sm:px-4"
-                    >
-                      <div class="flex min-w-0 items-center gap-3" role="status">
-                        <span
-                          class="ytp-detail-icon border-success/30 bg-success/15 text-success"
-                          aria-hidden="true"
-                        >
-                          <UIcon name="i-lucide-circle-check-big" class="size-4" />
-                        </span>
-                        <p class="text-sm font-medium text-highlighted">
-                          {{ t('app.update.newVersionInstalled') }}
-                        </p>
-                      </div>
-
-                      <div class="ms-auto flex max-w-full flex-wrap justify-end gap-2">
-                        <UButton
-                          to="/changelog"
-                          color="neutral"
-                          variant="ghost"
-                          size="sm"
-                          :label="t('app.update.viewChangelog')"
-                        />
-                        <UButton
-                          icon="i-lucide-refresh-cw"
-                          size="sm"
-                          :label="t('app.update.reloadApp')"
-                          @click="reloadPage"
-                        />
-                      </div>
-                    </div>
+                    <NewVersion show-changelog />
 
                     <UAlert
                       v-if="!config.is_loaded"
@@ -396,7 +361,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui';
 import { useStorage } from '@vueuse/core';
-import { ref, computed, onBeforeUnmount, onMounted, readonly } from 'vue';
+import { ref, computed, onBeforeUnmount, onMounted } from 'vue';
 import { useMediaQuery } from '~/composables/useMediaQuery';
 import AppRoot from '~/components/AppRoot.vue';
 import { formatPageTitle, parse_api_response, request, uri } from '~/utils';
@@ -901,22 +866,6 @@ watch(isMobile, (v) => {
   resetSwipe();
 });
 
-const useVersionUpdate = () => {
-  const newVersionIsAvailable = ref(false);
-  const nuxtApp = useNuxtApp();
-  nuxtApp.hooks.addHooks({
-    'app:manifest:update': () => {
-      newVersionIsAvailable.value = true;
-    },
-  });
-
-  return {
-    newVersionIsAvailable: readonly(newVersionIsAvailable),
-  };
-};
-
-const { newVersionIsAvailable } = useVersionUpdate();
-
 const shutdownApp = async () => {
   if (false === config.app.is_native) {
     await alertDialog({
@@ -958,6 +907,4 @@ const shutdownApp = async () => {
 };
 
 const relativeTime = (value: RelativeTimeInput): string => formatRelativeTime(value, locale.value);
-
-const reloadPage = () => window.location.reload();
 </script>

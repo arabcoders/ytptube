@@ -218,7 +218,6 @@
     "subtitlesOff": "关闭字幕",
     "lookingForSubtitles": "正在查找匹配的字幕...",
     "keyboardShortcuts": "键盘快捷键",
-    "notDownloaded": "尚未下载。",
     "shutdownInProgress": "正在关闭",
     "goodbye": "再见！",
     "shuttingDown": "YTPTube 正在关闭。",
@@ -837,6 +836,8 @@
       "versionUnknown": "未知"
     },
     "theme": {
+      "colorMode": "颜色模式",
+      "default": "YTPTube（默认）",
       "dark": "深色",
       "light": "浅色",
       "system": "跟随系统"
@@ -1016,6 +1017,8 @@
   "tasks": {
     "description": "将播放列表/频道加入队列，按指定间隔自动下载。",
     "task": "任务",
+    "empty": "暂无任务",
+    "create": "创建任务",
     "timer": "定时器",
     "autoStartYes": "自动开始：是",
     "autoStartNo": "自动开始：否",
