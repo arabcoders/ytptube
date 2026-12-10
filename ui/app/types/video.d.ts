@@ -1,5 +1,8 @@
 type KeyboardShortcutContext = {
   video: HTMLMediaElement;
+  seek?: (time: number) => void;
+  time?: number;
+  duration?: number;
 };
 
 type VideoTrackElement = {

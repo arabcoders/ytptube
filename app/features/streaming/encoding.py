@@ -4,11 +4,12 @@ import asyncio
 import math
 import os
 import signal
-import tempfile
 import time
+from collections import deque
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING
+from secrets import token_urlsafe
+from typing import TYPE_CHECKING, NoReturn
 
 import anyio
 
@@ -21,6 +22,7 @@ from app.features.streaming.utils import (
     SEGMENT_MAX_BYTES,
     PreparationBusyError,
     ProcessExitError,
+    SegmentIndexError,
     Segments,
     binary_key,
     encoder_fallback_chain,
@@ -34,17 +36,17 @@ from app.library.logging import get_logger
 
 if TYPE_CHECKING:
     from asyncio.subprocess import Process
-    from collections.abc import Awaitable, Callable
 
     from app.features.streaming.service import Artifact, PlayerManager, Resource
 
 IDLE_TIMEOUT = 30.0
 READ_BYTES = 65536
 SEGMENT_TIMEOUT = SEGMENT_DURATION * 4 + 60
+PLAYLIST_SIZE = 2 * ENCODE_AHEAD + 1
 LOG = get_logger()
 
 
-async def read_ranges(reader: asyncio.StreamReader, ranges: asyncio.Queue[tuple[int, float]]) -> None:
+async def read_ranges(reader: asyncio.StreamReader, ranges: asyncio.Queue[tuple[int, str] | None]) -> None:
     duration = None
     extent = None
     emitted = 0
@@ -53,7 +55,7 @@ async def read_ranges(reader: asyncio.StreamReader, ranges: asyncio.Queue[tuple[
         if text == "#EXTM3U":
             duration = extent = None
         elif text.startswith("#EXTINF:"):
-            duration = float(text.partition(":")[2].rstrip(","))
+            duration = text.partition(":")[2].rstrip(",")
         elif text.startswith("#EXT-X-BYTERANGE:"):
             length, offset = text.partition(":")[2].split("@")
             extent = (int(offset), int(length))
@@ -61,11 +63,15 @@ async def read_ranges(reader: asyncio.StreamReader, ranges: asyncio.Queue[tuple[
             offset, length = extent
             if offset + length <= emitted:
                 continue
-            if offset != emitted or length <= 0 or not math.isfinite(duration) or duration <= 0:
+            seconds = float(duration)
+            if offset != emitted or length <= 0 or not math.isfinite(seconds) or seconds <= 0:
                 msg = "Invalid playback muxer range."
                 raise ValueError(msg)
             await ranges.put((length, duration))
             emitted += length
+        elif text == "#EXT-X-ENDLIST":
+            await ranges.put(None)
+            return
 
 
 def _resume(proc: Process) -> None:
@@ -75,60 +81,71 @@ def _resume(proc: Process) -> None:
 
 
 class Encoding:
-    def __init__(self, manager: PlayerManager, resource: Resource, audio: int | None, subtitle: int | None):
+    def __init__(
+        self, manager: PlayerManager, resource: Resource, audio: int | None, subtitle: int | None, start: float = 0
+    ):
         self.manager = manager
         self.resource = resource
         self.audio = audio
         self.subtitle = subtitle
-        self.lock = asyncio.Lock()
+        self.start = start
+        self.id = token_urlsafe(18)
         self.changed = asyncio.Event()
         self.demanded = asyncio.Event()
         self.task: asyncio.Task[None] | None = None
         self.error: Exception | None = None
+        self.window: deque[tuple[str, Artifact]] = deque()
         self.demand = 0
         self.next_index = 0
+        self.target_duration = 0
+        self.complete = False
         self.closed = False
 
-    async def get(self, index: int, validate: Callable[[], Awaitable[None]]) -> Artifact:
-        async with self.lock:
-            try:
-                return await self.prepare(index, validate)
-            except BaseException:
-                await self.stop()
-                raise
-
-    async def prepare(self, index: int, validate: Callable[[], Awaitable[None]]) -> Artifact:
+    async def playlist(self, query: str) -> str:
         self.check_open()
-        key = self._key(index)
-        cached = self.resource.artifacts.get(key)
-        if cached is not None:
-            return cached
-        running = self.task is not None and not self.task.done()
-        if not running or not self.next_index <= index <= self.demand + ENCODE_AHEAD + 1:
-            await self.stop()
-            self.check_open()
-            cached = self.resource.artifacts.get(key)
-            if cached is not None:
-                return cached
-            self.error = None
-            self.demand = self.next_index = index
-            self.task = asyncio.create_task(self.run(validate))
-        self.demand = max(index, self.demand)
-        self.demanded.set()
+        if self.task is None:
+            self.task = asyncio.create_task(self.run())
         while True:
             self.changed.clear()
             self.check_open()
-            cached = self.resource.artifacts.get(key)
-            if cached is not None:
-                return cached
             if self.error is not None:
                 raise self.error
-            if self.task is None or self.task.done():
-                msg = "Unable to prepare the media segment."
-                raise StreamingError(msg)
+            if self.complete or len(self.window) > ENCODE_AHEAD:
+                break
             await self.changed.wait()
+        if any(not artifact.file.is_file() for _, artifact in self.window):
+            self.scratch_removed()
+        first = self.next_index - len(self.window)
+        if not self.target_duration:
+            self.target_duration = max(1, *(int(float(duration) + 0.5) for duration, _ in self.window))
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:6",
+            f"#EXT-X-TARGETDURATION:{self.target_duration}",
+            f"#EXT-X-MEDIA-SEQUENCE:{first}",
+            "#EXT-X-INDEPENDENT-SEGMENTS",
+        ]
+        if first == 0:
+            lines.append("#EXT-X-START:TIME-OFFSET=0,PRECISE=YES")
+        for index, (duration, _) in enumerate(self.window, first):
+            lines += [f"#EXTINF:{duration},", f"segments/{index}.ts?{query}"]
+        if self.complete:
+            lines.append("#EXT-X-ENDLIST")
+        return "\n".join(lines) + "\n"
 
-    async def run(self, validate: Callable[[], Awaitable[None]]) -> None:
+    def demand_segment(self, index: int) -> tuple:
+        self.check_open()
+        key = self._key(index)
+        artifact = self.resource.artifacts.get(key)
+        if artifact is None:
+            raise SegmentIndexError
+        if not artifact.file.is_file():
+            self.scratch_removed()
+        self.demand = max(index, self.demand)
+        self.demanded.set()
+        return key
+
+    async def run(self) -> None:
         try:
             self.check_open()
             from app.features.streaming.service import MAX_JOBS
@@ -137,7 +154,7 @@ class Encoding:
             self.manager.jobs += 1
             released = True
             try:
-                await self._encode(binary, validate)
+                await self._encode(binary)
             except ProcessExitError:
                 # An unconfirmed child keeps its process slot, matching the spawn helper.
                 released = False
@@ -150,6 +167,7 @@ class Encoding:
             pass
         except Exception as exc:
             self.error = exc
+            self.release_window()
         finally:
             self.changed.set()
 
@@ -163,7 +181,7 @@ class Encoding:
             raise StreamingError(msg)
         return binary
 
-    async def _encode(self, binary: str, validate: Callable[[], Awaitable[None]]) -> None:
+    async def _encode(self, binary: str) -> None:
         from app.features.streaming.service import PlayerError
 
         config = Config.get_instance()
@@ -172,10 +190,9 @@ class Encoding:
         selected = (
             cached[0] if cached and cached[1] > time.monotonic() else await select_encoder(config.streamer_vcodec)
         )
-        start = self.next_index
         for codec in list(dict.fromkeys([selected, *encoder_fallback_chain(selected)])):
             try:
-                await self.encode(binary, codec, validate)
+                await self.encode(binary, codec)
             except ProcessExitError:
                 raise
             except PreparationBusyError:
@@ -184,10 +201,8 @@ class Encoding:
                 raise
             except (OSError, TimeoutError, StreamingError) as exc:
                 LOG.warning("Segment encoder '%s' failed: %s", codec, type(exc).__name__)
-                if self.next_index != start:
-                    break
-                continue
-            if self.next_index == start:
+                if self.next_index:
+                    raise
                 continue
             if len(Segments._encoders) >= 16:
                 Segments._encoders.clear()
@@ -196,11 +211,11 @@ class Encoding:
         msg = "Unable to prepare the media segment."
         raise StreamingError(msg)
 
-    async def encode(self, binary: str, codec: str, validate: Callable[[], Awaitable[None]]) -> None:
+    async def encode(self, binary: str, codec: str) -> None:
         from app.features.streaming.service import Artifact, PlayerError
 
         args = await Segments(
-            self.next_index,
+            self.start,
             probe=self.resource.probe,
             audio=self.audio,
             subtitle=self.subtitle,
@@ -209,48 +224,39 @@ class Encoding:
         assert proc.stdout is not None
         assert proc.stderr is not None
         stdout, stderr = proc.stdout, proc.stderr
-        ranges: asyncio.Queue[tuple[int, float]] = asyncio.Queue(maxsize=4)
+        ranges: asyncio.Queue[tuple[int, str] | None] = asyncio.Queue(maxsize=4)
         metadata = asyncio.create_task(read_ranges(stderr, ranges))
         reading = asyncio.create_task(stdout.read(READ_BYTES))
         boundary = asyncio.create_task(ranges.get())
         buffer = bytearray()
-        extent: tuple[int, float] | None = None
+        extent: tuple[int, str] | None = None
         artifact_file: Path | None = None
         eof = False
+        endlist = False
         unreaped = False
         loop = asyncio.get_running_loop()
         deadline = loop.time() + SEGMENT_TIMEOUT
         try:
             while True:
                 if extent is not None and len(buffer) >= extent[0]:
-                    length, _ = extent
-                    async with asyncio.timeout(max(0, deadline - loop.time())):
-                        await validate()
-                    if not self.manager._valid(self.resource):
-                        msg = "Media changed during preparation."
+                    length, duration = extent
+                    if not self.resource.players or not self.manager._valid(self.resource):
+                        msg = "Media changed or playback was closed."
                         raise PlayerError(msg, 409)
                     data = bytes(buffer[:length])
                     del buffer[:length]
+                    if len(self.window) == PLAYLIST_SIZE:
+                        self.window.popleft()[1].pins -= 1
                     self.manager._evict(SEGMENT_MAX_BYTES)
-                    with tempfile.NamedTemporaryFile(
-                        prefix="segment-", suffix=".ts", dir=self.manager._root(), delete=False
-                    ) as output:
-                        artifact_file = Path(output.name)
+                    artifact_file = self.manager.scratch_file("segment-", ".ts")
                     async with await anyio.open_file(artifact_file, "wb") as output:
                         await output.write(data)
                     key = self._key(self.next_index)
-                    previous = self.resource.artifacts.get(key)
-                    if previous is not None and (previous.pins or key in self.resource.flights):
-                        artifact_file.unlink(missing_ok=True)
-                    else:
-                        if previous is not None:
-                            previous.file.unlink(missing_ok=True)
-                        self.resource.artifacts[key] = Artifact(
-                            file=artifact_file,
-                            content_type="video/mpegts",
-                            size=len(data),
-                            touched=time.monotonic(),
-                        )
+                    artifact = Artifact(
+                        file=artifact_file, content_type="video/mp2t", size=len(data), touched=time.monotonic(), pins=1
+                    )
+                    self.resource.artifacts[key] = artifact
+                    self.window.append((duration, artifact))
                     artifact_file = None
                     self.next_index += 1
                     self.changed.set()
@@ -265,15 +271,18 @@ class Encoding:
                         try:
                             async with asyncio.timeout(IDLE_TIMEOUT):
                                 await self.demanded.wait()
-                        except TimeoutError:
-                            return
+                        except TimeoutError as exc:
+                            msg = "Playback preparation expired."
+                            raise PlayerError(msg, 410) from exc
                         finally:
                             _resume(proc)
                         deadline = loop.time() + SEGMENT_TIMEOUT
                     continue
-                if boundary.done() and extent is None:
+                if not endlist and boundary.done() and extent is None:
                     extent = boundary.result()
-                    if extent[0] > SEGMENT_MAX_BYTES:
+                    if extent is None:
+                        endlist = True
+                    elif extent[0] > SEGMENT_MAX_BYTES:
                         msg = "Prepared output exceeds the size limit."
                         raise StreamingError(msg)
                     continue
@@ -284,12 +293,13 @@ class Encoding:
                     if metadata.exception() is not None:
                         msg = "Invalid playback muxer metadata."
                         raise StreamingError(msg) from metadata.exception()
-                    if eof and ranges.empty() and extent is None:
+                    if eof and ranges.empty():
                         async with asyncio.timeout(max(0, deadline - loop.time())):
                             code = await proc.wait()
-                        if buffer or code != 0:
+                        if buffer or extent is not None or not endlist or code != 0 or not self.window:
                             msg = "Unable to prepare the media segment."
                             raise StreamingError(msg)
+                        self.complete = True
                         return
                 if reading.done() and not eof:
                     chunk = reading.result()
@@ -336,9 +346,7 @@ class Encoding:
     async def close(self) -> None:
         self.closed = True
         self.changed.set()
-        await self.stop()
-
-    async def stop(self) -> None:
+        self.release_window()
         task = self.task
         if task is not None:
             if not task.done():
@@ -353,6 +361,20 @@ class Encoding:
         if isinstance(self.error, ProcessExitError):
             raise self.error
 
+    def release_window(self) -> None:
+        while self.window:
+            self.window.popleft()[1].pins -= 1
+
+    def scratch_removed(self) -> NoReturn:
+        from app.features.streaming.service import PlayerError
+
+        self.error = PlayerError("Playback scratch files were removed.", 410)
+        if self.task is not None and not self.task.done():
+            self.task.cancel()
+        self.release_window()
+        self.changed.set()
+        raise self.error
+
     def check_open(self) -> None:
         if self.closed:
             from app.features.streaming.service import PlayerError
@@ -361,4 +383,4 @@ class Encoding:
             raise PlayerError(msg, 409)
 
     def _key(self, index: int) -> tuple:
-        return ("segment", index, self.audio, self.subtitle)
+        return ("segment", index, self.id)

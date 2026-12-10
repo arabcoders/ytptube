@@ -12,6 +12,7 @@ import { request } from '~/utils';
 import { loadPlayerFonts, type PlayerFont } from '~/utils/playback';
 
 type AssRendererInstance = {
+  delay: number;
   destroy(): unknown;
   show(): unknown;
 };
@@ -28,6 +29,7 @@ type UsePlayerSubtitlesOptions = {
   assLayoutVersion?: MaybeRefOrGetter<number>;
   video: MaybeRefOrGetter<HTMLVideoElement | null>;
   overlay: MaybeRefOrGetter<HTMLElement | null>;
+  offset?: MaybeRefOrGetter<number>;
   tracks: MaybeRefOrGetter<SubtitleTrack[]>;
   fonts?: MaybeRefOrGetter<PlayerFont[]>;
   fetchText?: (url: string, signal?: AbortSignal) => Promise<string>;
@@ -147,6 +149,7 @@ export function usePlayerSubtitles(options: UsePlayerSubtitlesOptions) {
         container: overlay,
         resampling: 'video_height',
       }) as AssRendererInstance;
+      assRenderer.delay = -toValue(options.offset ?? 0);
       assRenderer.show();
       video.dispatchEvent(new Event('seeking'));
       if (!video.paused) {
@@ -173,6 +176,7 @@ export function usePlayerSubtitles(options: UsePlayerSubtitlesOptions) {
       toValue(options.assLayoutVersion) || 0,
       toValue(options.video),
       toValue(options.overlay),
+      toValue(options.offset ?? 0),
     ],
     () => {
       void syncAssRenderer();
