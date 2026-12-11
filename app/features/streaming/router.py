@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import math
 from functools import wraps
@@ -16,11 +15,8 @@ from app.features.core.utils import api_error_response
 from app.features.streaming.service import Player, PlayerError, PlayerManager
 from app.features.streaming.types import FFProbeError, StreamingError
 from app.features.streaming.utils import (
-    SEGMENT_DURATION,
     PreparationBusyError,
     SegmentIndexError,
-    segment_window,
-    settle,
 )
 from app.library.cache import Cache
 from app.library.logging import get_logger
@@ -112,6 +108,9 @@ def payload(player: Player, players: PlayerManager) -> dict:
     )
     base = f"{players.config.base_path.rstrip('/')}/api/player/media/{player.resource.id}"
     tracks = players.tracks(player)
+    query = {"audio": str(player.audio) if player.audio is not None else "auto", "subtitle": player.subtitle or "off"}
+    if player.stream is not None:
+        query["run"] = player.stream
     subtitles = []
     for id, track in tracks.items():
         entry = dict(track)
@@ -142,7 +141,7 @@ def payload(player: Player, players: PlayerManager) -> dict:
         ],
         "subtitles": subtitles,
         "fonts": [{"id": f"f{s.index}", "url": f"{base}/fonts/f{s.index}"} for s in players.fonts(player)],
-        "stream_url": f"{base}/stream.m3u8?{urlencode({'audio': player.audio if player.audio is not None else 'auto', 'subtitle': player.subtitle or 'off'})}",
+        "stream_url": f"{base}/stream.m3u8?{urlencode(query)}",
     }
 
 
@@ -161,11 +160,30 @@ async def player_open(request: web.Request, players: PlayerManager) -> web.Respo
 @player_errors
 async def player_refresh(request: web.Request, players: PlayerManager) -> web.Response:
     body = await request.json()
-    if not isinstance(body, dict) or set(body) - {"audio_stream_index", "subtitle_track_id"}:
+    if not isinstance(body, dict) or set(body) - {"audio_stream_index", "subtitle_track_id", "start"}:
         msg = "Invalid player options."
         raise PlayerError(msg)
     player = await players.get(request.match_info["id"], owner(request))
+    if "start" in body:
+        start = body["start"]
+        probe = player.resource.probe
+        assert probe is not None
+        if (
+            isinstance(start, bool)
+            or not isinstance(start, (int, float))
+            or not math.isfinite(start)
+            or not 0 <= start < float(probe.metadata["duration"])
+        ):
+            msg = "Invalid playback start position."
+            raise PlayerError(msg)
+    previous = player.audio, player.subtitle
     players.select(player, body.get("audio_stream_index", player.audio), body.get("subtitle_track_id", player.subtitle))
+    if "start" in body:
+        track = players.tracks(player).get(player.subtitle or "")
+        bitmap = int(track["id"][1:]) if track and track["renderer"] == "bitmap" else None
+        await players.prepare_stream(player, bitmap, float(body["start"]))
+    elif previous != (player.audio, player.subtitle):
+        await players.clear_stream(player)
     return web.json_response(payload(player, players), headers={"Cache-Control": "private, no-store"})
 
 
@@ -200,26 +218,21 @@ def selection(request: web.Request, player: Player, players: PlayerManager) -> t
 @player_errors
 async def player_stream(request: web.Request, players: PlayerManager) -> web.Response:
     player = await players.media(request.match_info["media"], owner(request))
-    selection(request, player, players)
-    probe = player.resource.probe
-    assert probe is not None
-    duration = float(probe.metadata["duration"])
-    query = urlencode({"audio": request.query.get("audio", "auto"), "subtitle": request.query.get("subtitle", "off")})
-    lines = [
-        "#EXTM3U",
-        "#EXT-X-VERSION:3",
-        f"#EXT-X-TARGETDURATION:{math.ceil(SEGMENT_DURATION)}",
-        "#EXT-X-MEDIA-SEQUENCE:0",
-        "#EXT-X-PLAYLIST-TYPE:VOD",
-    ]
-    for index in range(math.ceil(duration / SEGMENT_DURATION)):
-        _, length = segment_window(index, duration)
-        lines += [f"#EXTINF:{length:.6f},", f"segments/{index}.ts?{query}"]
-    lines.append("#EXT-X-ENDLIST")
+    audio, bitmap = selection(request, player, players)
+    encoding = await players.encoding(player, audio, bitmap, request.query.get("run"), playlist=True)
+    query = urlencode(
+        {
+            "audio": audio if audio is not None else "auto",
+            "subtitle": f"e{bitmap}" if bitmap is not None else "off",
+            "run": encoding.id,
+        }
+    )
+    playlist = await encoding.playlist(query)
+    await players.check(player, shared=True)
     return web.Response(
-        text="\n".join(lines),
+        text=playlist,
         content_type="application/vnd.apple.mpegurl",
-        headers={"Cache-Control": "private, max-age=300"},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
@@ -242,9 +255,8 @@ async def player_artifact(request: web.Request, players: PlayerManager) -> web.S
     if "index" in request.match_info:
         audio, bitmap = selection(request, player, players)
         index = int(request.match_info["index"])
-        assert player.resource.probe is not None
-        segment_window(index, float(player.resource.probe.metadata["duration"]))
-        key = ("segment", index, audio, bitmap)
+        encoding = await players.encoding(player, audio, bitmap, request.query.get("run"))
+        key = encoding.demand_segment(index)
     elif "track" in request.match_info:
         track = request.match_info["track"]
         if track not in players.tracks(player):
@@ -262,36 +274,22 @@ async def player_artifact(request: web.Request, players: PlayerManager) -> web.S
         if artifact.metadata is not None:
             headers["X-YTP-Font"] = json.dumps(artifact.metadata, ensure_ascii=True)
         response = web.StreamResponse(headers=headers)
-        await players.check(player, shared=True)
-        completed = False
         try:
-            await response.prepare(request)
-            async with await anyio.open_file(artifact.file, "rb") as output:
+            output = await anyio.open_file(artifact.file, "rb")
+        except FileNotFoundError as exc:
+            msg = "Playback scratch file was removed."
+            raise PlayerError(msg, 410 if key[0] == "segment" else 404) from exc
+        try:
+            async with output:
+                await players.check(player, shared=True)
+                await response.prepare(request)
                 while chunk := await output.read(65536):
                     await players.check(player, shared=True)
                     await response.write(chunk)
             await players.check(player, shared=True)
             await response.write_eof()
-            completed = True
         except (PlayerError, ConnectionError):
             response.force_close()
             if request.transport is not None:
                 request.transport.close()
-        finally:
-            if not completed and key[0] == "segment":
-                resource = player.resource
-                active = sum(
-                    cached.pins
-                    for cached_key, cached in resource.artifacts.items()
-                    if cached_key[0] == "segment" and cached_key[2:] == key[2:]
-                )
-                pending = any(
-                    flight_key[0] == "segment" and flight_key[2:] == key[2:] for flight_key in resource.flights
-                )
-                if len(resource.players) <= 1 and active <= 1 and not pending:
-                    encoding = resource.encodings.get((key[2], key[3]))
-                    if encoding is not None:
-                        await settle(asyncio.create_task(encoding.close()))
-                        if resource.encodings.get((key[2], key[3])) is encoding:
-                            del resource.encodings[(key[2], key[3])]
         return response

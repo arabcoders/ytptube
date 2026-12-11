@@ -22,8 +22,8 @@ from app.features.streaming.utils import (
     binary_key,
     font_metadata,
     run,
-    segment_window,
     settle,
+    validate_duration,
 )
 from app.library.config import Config
 from app.library.Scheduler import Scheduler
@@ -90,7 +90,7 @@ class Resource:
     players: set[str] = field(default_factory=set)
     flights: dict[tuple, Flight] = field(default_factory=dict)
     artifacts: dict[tuple, Artifact] = field(default_factory=dict)
-    encodings: dict[tuple[int | None, int | None], Encoding] = field(default_factory=dict)
+    encodings: dict[str | tuple[int | None, int | None], Encoding] = field(default_factory=dict)
     stale: bool = False
 
 
@@ -102,6 +102,7 @@ class Player:
     expires: float
     audio: int | None = None
     subtitle: str | None = None
+    stream: str | None = None
 
 
 class PlayerManager:
@@ -111,7 +112,6 @@ class PlayerManager:
         self.resources: dict[tuple, Resource] = {}
         self.players: dict[str, Player] = {}
         self.jobs = 0
-        self.pending = 0
         self.closed = False
 
     def attach(self, app: web.Application) -> None:
@@ -129,6 +129,12 @@ class PlayerManager:
             msg = "Player service is unavailable."
             raise PlayerError(msg, 503)
         return self.root
+
+    def scratch_file(self, prefix: str, suffix: str) -> Path:
+        root = self._root()
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(prefix=prefix, suffix=suffix, dir=root, delete=False) as output:
+            return Path(output.name)
 
     def _valid(self, resource: Resource) -> bool:
         try:
@@ -226,7 +232,7 @@ class PlayerManager:
             except (TypeError, ValueError) as exc:
                 msg = "Media duration is unavailable."
                 raise StreamingError(msg) from exc
-            segment_window(0, duration)
+            validate_duration(duration)
             if not self._valid(resource) or player.id not in self.players:
                 msg = "Media changed during preparation."
                 raise PlayerError(msg, 409)
@@ -304,6 +310,49 @@ class PlayerManager:
         player.audio = audio
         player.subtitle = subtitle
 
+    async def prepare_stream(self, player: Player, bitmap: int | None, start: float) -> None:
+        resource = player.resource
+        previous = player.stream
+        encoding = Encoding(self, resource, player.audio, bitmap, start)
+        resource.encodings[encoding.id] = encoding
+        player.stream = encoding.id
+        if previous is not None:
+            await self._stop_encoding(resource, previous)
+        await self.check(player)
+        if player.stream != encoding.id:
+            msg = "Playback preparation was replaced."
+            raise PlayerError(msg, 409)
+
+    async def clear_stream(self, player: Player) -> None:
+        previous = player.stream
+        player.stream = None
+        if previous is not None:
+            await self._stop_encoding(player.resource, previous)
+
+    async def encoding(
+        self, player: Player, audio: int | None, bitmap: int | None, run: str | None, *, playlist: bool = False
+    ) -> Encoding:
+        resource = player.resource
+        selection = (audio, bitmap)
+        if run is not None:
+            encoding = resource.encodings.get(run) or resource.encodings.get(selection)
+            if encoding is not None and encoding.id == run and (encoding.audio, encoding.subtitle) == selection:
+                return encoding
+            msg = "Playback stream expired."
+            raise PlayerError(msg, 410)
+        encoding = resource.encodings.get(selection)
+        if playlist and (encoding is None or encoding.error is not None):
+            if encoding is not None:
+                await self._stop_encoding(resource, selection)
+            await self.check(player, shared=True)
+            encoding = resource.encodings.get(selection)
+            if encoding is None:
+                encoding = resource.encodings[selection] = Encoding(self, resource, audio, bitmap)
+        if encoding is None:
+            msg = "Playback stream was not found."
+            raise PlayerError(msg, 404)
+        return encoding
+
     def tracks(self, player: Player) -> dict[str, dict]:
         resource = player.resource
         probe = resource.probe
@@ -365,17 +414,13 @@ class PlayerManager:
         self, player: Player, key: tuple, prepare: Callable[[], Awaitable[T]], *, shared: bool = False
     ) -> T:
         resource = player.resource
-        segment = key[0] == "segment"
         flight = resource.flights.get(key)
         if flight is None:
-            if (self.pending if segment else self.jobs) >= MAX_JOBS:
+            if self.jobs >= MAX_JOBS:
                 msg = "Player preparation is busy."
                 raise PlayerError(msg, 503)
             self._evict(SEGMENT_MAX_BYTES)
-            if segment:
-                self.pending += 1
-            else:
-                self.jobs += 1
+            self.jobs += 1
 
             async def work() -> T:
                 try:
@@ -386,10 +431,7 @@ class PlayerManager:
                     raise
 
             def finished(_: asyncio.Task) -> None:
-                if segment:
-                    self.pending -= 1
-                else:
-                    self.jobs -= 1
+                self.jobs -= 1
 
             flight = Flight(task=asyncio.create_task(work()))
             flight.task.add_done_callback(finished)
@@ -418,25 +460,23 @@ class PlayerManager:
         await self.check(player, shared=shared)
         resource = player.resource
         artifact = resource.artifacts.get(key)
+        if artifact is not None and not artifact.file.is_file():
+            del resource.artifacts[key]
+            artifact = None
         if artifact is None:
+            if key[0] == "segment":
+                msg = "Playback segment was not found."
+                raise PlayerError(msg, 404)
 
             async def prepare() -> Artifact:
                 file = await self._prepare(player, key)
-                if key[0] == "segment" and key in resource.artifacts:
-                    return resource.artifacts[key]
                 published = False
                 try:
                     if not self._valid(resource):
                         msg = "Media changed during preparation."
                         raise PlayerError(msg, 409)
                     content_type = (
-                        "video/mpegts"
-                        if key[0] == "segment"
-                        else "font/ttf"
-                        if key[0] == "font"
-                        else "text/x-ssa"
-                        if file.suffix == ".ass"
-                        else "text/vtt"
+                        "font/ttf" if key[0] == "font" else "text/x-ssa" if file.suffix == ".ass" else "text/vtt"
                     )
                     metadata = None
                     if key[0] == "font":
@@ -469,28 +509,13 @@ class PlayerManager:
 
     async def _prepare(self, player: Player, key: tuple) -> Path:
         resource = player.resource
-        if key[0] == "segment":
-            _, index, audio, subtitle = key
-            selection = (audio, subtitle)
-            encoding = resource.encodings.get(selection)
-            if encoding is None:
-                encoding = Encoding(self, resource, audio, subtitle)
-                resource.encodings[selection] = encoding
-
-            async def validate() -> None:
-                if self.closed or not resource.players or not self._valid(resource):
-                    msg = "Media changed or playback was closed."
-                    raise PlayerError(msg, 409)
-
-            return (await encoding.get(index, validate)).file
         binary = ffmpeg_bin()
         if binary is None:
             msg = "ffmpeg is unavailable."
             raise PlayerError(msg, 503)
         track = self.tracks(player).get(key[1]) if key[0] == "subtitle" else None
         suffix = ".ass" if track and track["renderer"] == "assjs" else ".vtt" if track else ".font"
-        with tempfile.NamedTemporaryFile(prefix="prepared-", suffix=suffix, dir=self._root(), delete=False) as output:
-            file = Path(output.name)
+        file = self.scratch_file("prepared-", suffix)
         complete = False
         try:
             if track:
@@ -583,18 +608,27 @@ class PlayerManager:
             await settle(asyncio.create_task(self._drain(tasks)))
         if not resource.players:
             await self._stop_encodings(resource)
+        elif player.stream is not None:
+            await self._stop_encoding(resource, player.stream)
+
+    async def _stop_encoding(self, resource: Resource, key: str | tuple[int | None, int | None]) -> None:
+        encoding = resource.encodings.get(key)
+        if encoding is not None:
+            try:
+                await settle(asyncio.create_task(encoding.close()))
+            except ProcessExitError:
+                self.closed = True
+                raise
+            if resource.encodings.get(key) is encoding:
+                del resource.encodings[key]
 
     async def _stop_encodings(self, resource: Resource) -> None:
         error = None
-        for selection, encoding in list(resource.encodings.items()):
+        for selection in list(resource.encodings):
             try:
-                await settle(asyncio.create_task(encoding.close()))
+                await self._stop_encoding(resource, selection)
             except ProcessExitError as exc:
-                self.closed = True
                 error = exc
-            else:
-                if resource.encodings.get(selection) is encoding:
-                    del resource.encodings[selection]
         if error is not None:
             raise error
 
@@ -646,6 +680,11 @@ class PlayerManager:
         for resource in list(self.resources.values()):
             self._drop(resource)
         # Unconfirmed child exits retain their partial output rather than removing a live child's file.
-        if self.root is not None and not self.resources and not any(self.root.iterdir()):
-            self.root.rmdir()
+        if self.root is not None and not self.resources:
+            try:
+                if any(self.root.iterdir()):
+                    return
+                self.root.rmdir()
+            except FileNotFoundError:
+                pass
             self.root = None

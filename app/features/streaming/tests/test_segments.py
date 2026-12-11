@@ -8,7 +8,7 @@ import pytest
 from app.features.streaming import utils
 from app.features.streaming.library.ffprobe import FFProbeResult
 from app.features.streaming.types import StreamingError
-from app.features.streaming.utils import Segments, segment_window
+from app.features.streaming.utils import Segments, validate_duration
 from app.library.config import Config
 
 
@@ -29,22 +29,18 @@ def probe() -> FFProbeResult:
 
 
 @pytest.mark.asyncio
-async def test_final_segment(tmp_path: Path, probe: FFProbeResult) -> None:
-    segment = Segments(2, probe=probe, audio=4)
+async def test_seek_position(tmp_path: Path, probe: FFProbeResult) -> None:
+    segment = Segments(8.325, probe=probe, audio=4)
     args = await segment.build_ffmpeg_args(tmp_path / "video.mp4", "libx264")
-    assert args[args.index("-ss") + 1] == "12.000000"
-    assert args[args.index("-t") + 1] == "1.000000"
+    assert args[args.index("-ss") + 1] == "8.325000"
     assert "0:4" in args
     assert "0:1" in args, "video must use its absolute stream index when audio is the first source stream"
-    assert segment_window(1, 13) == (6, 6)
 
 
-@pytest.mark.parametrize(
-    "index,duration", [(-1, 13), (3, 13), (True, 13), (0, float("nan")), (0, float("inf")), (0, 0)]
-)
-def test_invalid_windows(index: int, duration: float) -> None:
+@pytest.mark.parametrize("duration", [float("nan"), float("inf"), 0, -1])
+def test_invalid_duration(duration: float) -> None:
     with pytest.raises(StreamingError):
-        segment_window(index, duration)
+        validate_duration(duration)
 
 
 @pytest.mark.asyncio
@@ -56,13 +52,11 @@ async def test_validated_audio(tmp_path: Path, probe: FFProbeResult) -> None:
 
 @pytest.mark.asyncio
 async def test_continuous_args(tmp_path: Path, probe: FFProbeResult) -> None:
-    args = await Segments(1, probe=probe).build_ffmpeg_args(tmp_path / "video.mp4", "libx264")
-    assert args[args.index("-ss") + 1] == "6.000000"
-    assert args[args.index("-t") + 1] == "7.000000", "the encoder must continue beyond the requested segment"
-    assert args[args.index("-output_ts_offset") + 1] == "6.000000"
+    args = await Segments(3.5, probe=probe).build_ffmpeg_args(tmp_path / "video.mp4", "libx264")
+    assert args[args.index("-ss") + 1] == "3.500000"
     assert args[args.index("-force_key_frames") + 1] == "expr:gte(t,n_forced*6.000000)"
     assert args[args.index("-bf") + 1] == "0"
-    assert args[args.index("-readrate_initial_burst") + 1] == "18.000000"
+    assert args[args.index("-hls_time") + 1] == "6.000000"
     assert args[args.index("-hls_flags") + 1] == "single_file+independent_segments"
     assert args[-3:] == ["-hls_segment_filename", "pipe:1", "pipe:2"]
 

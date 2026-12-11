@@ -204,16 +204,17 @@
             </div>
             <div class="order-1 col-span-2 sm:order-2 sm:col-span-1 sm:min-w-0 sm:flex-1">
               <input
-                :value="progress"
+                :value="scrub ?? progress"
                 type="range"
                 min="0"
                 max="1000"
                 step="1"
                 class="h-1.5 w-full accent-white opacity-55 transition-opacity hover:opacity-100 seek-bar"
                 :aria-label="t('common.seekVideoAria')"
-                @input="handleSeekInput"
-                @touchstart.prevent="handleSeekTouch"
-                @touchmove.prevent="handleSeekTouch"
+                @input="handleSeekInput($event)"
+                @change="usingHls && handleSeekInput($event, true)"
+                @touchstart="handleSeekTouch"
+                @touchmove="handleSeekTouch"
               />
             </div>
             <div class="order-3 flex items-center justify-end sm:order-3 sm:shrink-0">
@@ -596,12 +597,14 @@ const diagnosticSections = ref<
 >([]);
 const diagnosticEvents = ref<Array<{ time: number; event: string; message?: string }>>([]);
 const recentEvents: Array<{ time: number; event: string; message?: string }> = [];
+const cueTimes = new WeakMap<TextTrackCue, { start: number; end: number }>();
 const active = ref(false);
 const isFullscreen = ref(false);
 const assLayoutVersion = ref(0);
 const controlsVisible = ref(true);
 const currentTime = ref(0);
 const duration = ref(0);
+const scrub = ref<number | null>(null);
 const paused = ref(true);
 const isTouchDevice = ref(false);
 const title = ref('');
@@ -612,6 +615,7 @@ const posterSrc = computed(() => (poster.value ? uri(poster.value) : placeholder
 const isAudio = ref(false);
 const hasVideo = ref(false);
 const usingHls = ref(false);
+const streamOffset = ref(0);
 const preferHls = ref(false);
 const destroyed = ref(false);
 const mediaVol = useStorage<number>('player_volume', 1);
@@ -648,6 +652,7 @@ let pendingRate = 1;
 let automaticFallback = false;
 let nativeHls = false;
 let nativeFallback = false;
+let streamRetry = false;
 let hlsEngine: 'native-hls' | 'hls.js' | null = null;
 let switchTimeout = 0;
 let refreshTimer = 0;
@@ -660,6 +665,7 @@ const id = computed(() => props.item._id || '');
 const mediaPath = computed(() => currentPlaybackUrl('api/download'));
 const localKey = computed(() => progressKey(id.value, mediaPath.value));
 const canPlay = computed(() => Boolean(mediaFile.value && !loadingError.value));
+const sourceDuration = computed(() => Number(session.value?.ffprobe.metadata.duration) || 0);
 const startup = usePlayerStartup({
   video: videoElement,
   enabled: () =>
@@ -706,6 +712,7 @@ const {
   assLayoutVersion,
   video: videoElement,
   overlay: assOverlayElement,
+  offset: streamOffset,
   tracks: sessionTracks,
   fonts: computed(() => session.value?.fonts || []),
 });
@@ -797,7 +804,9 @@ function openDiagnostics() {
         ),
         row(
           'Position (seconds)',
-          media ? `${media.current_time.toFixed(1)} / ${media.duration?.toFixed(1) || '?'}` : null,
+          media
+            ? `${currentTime.value.toFixed(1)} / ${duration.value ? duration.value.toFixed(1) : '?'}`
+            : null,
         ),
         row('Speed', media?.rate),
         row(
@@ -1020,6 +1029,14 @@ function handleVideoLoadedMetadata() {
   if (switching.value && attachedSwitch !== switchVersion) return;
   recordEvent('loadedmetadata');
   loadingError.value = '';
+  const video = videoElement.value;
+  if (usingHls.value && pendingSeek !== null && video) {
+    const start = nativeHls && video.seekable.length ? video.seekable.start(0) : 0;
+    streamOffset.value = pendingSeek - start;
+    if (nativeHls && video.seekable.length && video.currentTime !== start)
+      video.currentTime = start;
+    restoreDefaultTextTrack();
+  }
   syncVideoState();
   showControls();
   scheduleAssLayoutRefresh();
@@ -1065,6 +1082,7 @@ function handleVideoPlay() {
   pendingPlay = true;
   resumeVersion += 1;
   loadingError.value = '';
+  playbackError.value = '';
   syncVideoState();
   showControls();
   emitter('playback-state-change', true);
@@ -1154,7 +1172,8 @@ function readSwitchTime() {
     return 0;
   }
 
-  return Number.isFinite(video.currentTime) && video.currentTime > 0 ? video.currentTime : 0;
+  const time = video.currentTime + streamOffset.value;
+  return Number.isFinite(time) && time > 0 ? time : 0;
 }
 
 function isPlaying() {
@@ -1177,7 +1196,7 @@ async function seekTo(time: number) {
 }
 
 async function restoreSwitch(time: number, play: boolean, version = switchVersion) {
-  await seekTo(time);
+  if (!usingHls.value) await seekTo(time);
   if (destroyed.value || version !== switchVersion) return;
   if (videoElement.value) videoElement.value.playbackRate = pendingRate;
 
@@ -1218,14 +1237,14 @@ function persistProgress(force: boolean) {
     return;
   }
 
-  if (nearEnd(video)) {
+  const time = readSwitchTime();
+  if (video.ended || nearEnd({ currentTime: time, duration: duration.value })) {
     clear(localKey.value, scope.value);
     syncProgress(null);
     lastSaveAt = 0;
     return;
   }
 
-  const time = Number.isFinite(video.currentTime) && video.currentTime > 0 ? video.currentTime : 0;
   if (time <= 0) {
     return;
   }
@@ -1254,20 +1273,25 @@ function handlePointerMove(event: PointerEvent) {
   }
 }
 
-function handleSeekInput(event: Event) {
-  resumeVersion += 1;
+function handleSeekInput(event: Event, commit = !usingHls.value) {
   const target = event.target as HTMLInputElement | null;
   if (!target || !videoElement.value || !duration.value) return;
 
   const sliderValue = Number(target.value);
   if (!Number.isFinite(sliderValue)) return;
 
-  videoElement.value.currentTime = (sliderValue / 1000) * duration.value;
-  syncVideoState();
-  showControls();
+  if (!commit) {
+    scrub.value = sliderValue;
+    return;
+  }
+  scrub.value = null;
+  resumeVersion += 1;
+  seekPlayback((sliderValue / 1000) * duration.value);
 }
 
 function handleSeekTouch(event: TouchEvent) {
+  if (usingHls.value) return;
+  event.preventDefault();
   resumeVersion += 1;
   const target = event.currentTarget as HTMLInputElement | null;
   const touch = event.touches[0];
@@ -1275,7 +1299,25 @@ function handleSeekTouch(event: TouchEvent) {
 
   const rect = target.getBoundingClientRect();
   const fraction = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
-  videoElement.value.currentTime = fraction * duration.value;
+  seekPlayback(fraction * duration.value);
+}
+
+function seekPlayback(time: number) {
+  const video = videoElement.value;
+  if (!video || !Number.isFinite(time) || switching.value) return;
+  const target = Math.min(Math.max(time, 0), duration.value);
+  const position = target - streamOffset.value;
+  const buffered = video.buffered;
+  if (
+    usingHls.value &&
+    !Array.from({ length: buffered.length }, (_, i) => i).some(
+      (i) => position >= buffered.start(i) && position < buffered.end(i),
+    )
+  ) {
+    void switchSelection(true, target, isPlaying());
+    return;
+  }
+  video.currentTime = position;
   syncVideoState();
   showControls();
 }
@@ -1294,6 +1336,10 @@ function handleVolumeInput(event: Event) {
 
 async function togglePlayback() {
   if (!videoElement.value) return;
+  if (usingHls.value && playbackError.value && !nativeHls && !hls) {
+    void switchSelection(true, currentTime.value, true);
+    return;
+  }
 
   try {
     if (videoElement.value.paused) {
@@ -1344,15 +1390,22 @@ function syncVideoState() {
     return;
   }
 
-  const nextDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+  const nextDuration = usingHls.value
+    ? sourceDuration.value
+    : Number.isFinite(video.duration) && video.duration > 0
+      ? video.duration
+      : 0;
   const nextTime =
-    Number.isFinite(video.currentTime) && video.currentTime > 0 ? video.currentTime : 0;
+    usingHls.value && switching.value && pendingSeek !== null ? pendingSeek : readSwitchTime();
 
   duration.value = nextDuration;
-  currentTime.value = nextTime;
+  currentTime.value = Math.min(nextTime, nextDuration || nextTime);
   paused.value = video.paused;
 
-  if (video.ended || nearEnd(video)) {
+  if (
+    !switching.value &&
+    (video.ended || nearEnd({ currentTime: nextTime, duration: nextDuration }))
+  ) {
     clear(localKey.value, scope.value);
     lastSaveAt = 0;
   }
@@ -1472,7 +1525,7 @@ function updateMediaSessionPosition(target: EventTarget | null) {
   if (!el || destroyed.value) {
     return;
   }
-  const duration = el.duration;
+  const duration = usingHls.value ? sourceDuration.value : el.duration;
   if (false === Number.isFinite(duration) || duration <= 0) {
     return;
   }
@@ -1480,7 +1533,7 @@ function updateMediaSessionPosition(target: EventTarget | null) {
     navigator.mediaSession.setPositionState({
       duration,
       playbackRate: el.playbackRate,
-      position: el.currentTime,
+      position: Math.min(readSwitchTime(), duration),
     });
   } catch {}
 }
@@ -1490,6 +1543,17 @@ function restoreDefaultTextTrack() {
   const el = videoElement.value;
   if (!el) return;
   const selected = nativeTrackElement.value?.track;
+  if (selected?.cues) {
+    for (const cue of Array.from(selected.cues)) {
+      let original = cueTimes.get(cue);
+      if (!original) {
+        original = { start: cue.startTime, end: cue.endTime };
+        cueTimes.set(cue, original);
+      }
+      cue.startTime = Math.max(0, original.start - streamOffset.value);
+      cue.endTime = Math.max(0, original.end - streamOffset.value);
+    }
+  }
   for (const track of Array.from(el.textTracks)) {
     track.mode =
       subtitleEnabled.value && nativeSubtitleTrack.value && track === selected
@@ -1654,6 +1718,7 @@ async function src_error(event: Event) {
   }
   if (usingHls.value) {
     if (!videoElement.value?.error) return;
+    if (videoElement.value.error.code === MediaError.MEDIA_ERR_NETWORK && retryStream()) return;
     if (nativeHls && !nativeFallback) {
       const time = pendingSeek ?? readSwitchTime();
       const play = pendingPlay || isPlaying();
@@ -1673,6 +1738,22 @@ async function src_error(event: Event) {
   await switchSelection(true, pendingSeek ?? readSwitchTime(), pendingPlay || isPlaying());
 }
 
+async function readStreamError(response: Response | XMLHttpRequest | null | undefined) {
+  if (!response || response.status < 400) return null;
+  try {
+    if (response instanceof Response) return (await response.json()) as ApiErrorPayload;
+    const data = response.response;
+    const text = data instanceof ArrayBuffer ? new TextDecoder().decode(data) : data;
+    return typeof text === 'string' ? (JSON.parse(text) as ApiErrorPayload) : null;
+  } catch {
+    return null;
+  }
+}
+
+function streamErrorMessage(body: ApiErrorPayload | null, fallback: string) {
+  return messageFor(typeof body?.error === 'string' ? body.error : body, fallback);
+}
+
 async function attach_hls(link: string, version: number): Promise<void> {
   const video = videoElement.value;
   if (!video || destroyed.value || version !== switchVersion) return;
@@ -1682,8 +1763,18 @@ async function attach_hls(link: string, version: number): Promise<void> {
   video.removeAttribute('src');
   video.querySelectorAll('source').forEach((source) => source.removeAttribute('src'));
   usingHls.value = true;
+  streamOffset.value = pendingSeek ?? 0;
   nativeHls = false;
   if (!nativeFallback && video.canPlayType('application/vnd.apple.mpegurl')) {
+    // Native playback does not expose the response body when the playlist request fails.
+    const response = await request(link, { signal: switchAbort?.signal });
+    if (destroyed.value || version !== switchVersion || video !== videoElement.value) return;
+    if (!response.ok) {
+      const body = await readStreamError(response);
+      if (version === switchVersion)
+        recordEvent('hls-http-error', `${response.status} ${body?.code || ''}`);
+      throw new Error(streamErrorMessage(body, 'player.preparationFailed'));
+    }
     nativeHls = true;
     hlsEngine = 'native-hls';
     attachedSwitch = version;
@@ -1698,16 +1789,20 @@ async function attach_hls(link: string, version: number): Promise<void> {
   hls = new Hls({
     debug: false,
     enableWorker: true,
-    startPosition: pendingSeek ?? -1,
+    startPosition: 0,
     backBufferLength: 120,
     fragLoadingTimeOut: 300000,
   });
   const instance = hls;
-  hls.on(Hls.Events.ERROR, (_event, data) => {
+  hls.on(Hls.Events.ERROR, async (_event, data) => {
     if (destroyed.value || version !== switchVersion || hls !== instance) return;
     recordEvent('hls-error', data.details);
     if (!data.fatal) return;
-    failPlayback(t('player.playbackFailed'), version);
+    if (data.response?.code === 410 && retryStream()) return;
+    const body = await readStreamError(data.networkDetails);
+    if (destroyed.value || version !== switchVersion || hls !== instance) return;
+    if (body) recordEvent('hls-http-error', `${data.response?.code ?? ''} ${body.code || ''}`);
+    failPlayback(streamErrorMessage(body, 'player.playbackFailed'), version);
   });
   hls.on(Hls.Events.MANIFEST_PARSED, () => {
     if (version === switchVersion) applyMediaSessionMetadata();
@@ -1715,6 +1810,14 @@ async function attach_hls(link: string, version: number): Promise<void> {
   hls.loadSource(uri(link));
   attachedSwitch = version;
   hls.attachMedia(video);
+}
+
+function retryStream() {
+  if (switching.value || streamRetry) return false;
+  streamRetry = true;
+  recordEvent('hls-stream-retry');
+  void switchSelection(true, readSwitchTime(), pendingPlay || isPlaying(), true);
+  return true;
 }
 
 function failPlayback(message: string, version = switchVersion) {
@@ -1739,6 +1842,13 @@ async function switchSelection(
   nativeRetry = false,
 ) {
   if ((switching.value && !nativeRetry) || destroyed.value || !session.value) return;
+  if (!nativeRetry) streamRetry = false;
+  const wantsHls =
+    forceHls ||
+    usingHls.value ||
+    selectedAudio.value !== null ||
+    (subtitleEnabled.value && selectedSubtitleTrack.value?.renderer === 'bitmap');
+  if (wantsHls) time = Math.min(Math.max(time, 0), Math.max(sourceDuration.value - 0.25, 0));
   const rate = nativeRetry && switching.value ? pendingRate : videoElement.value?.playbackRate || 1;
   persistProgress(true);
   switching.value = true;
@@ -1764,6 +1874,7 @@ async function switchSelection(
         body: JSON.stringify({
           audio_stream_index: selectedAudio.value,
           subtitle_track_id: subtitleEnabled.value ? selectedSubtitleTrackId.value : null,
+          start: wantsHls ? time : undefined,
         }),
       },
     );
@@ -1774,12 +1885,7 @@ async function switchSelection(
       throw new Error(messageFor(body, 'player.preparationFailed'));
     }
     session.value = body;
-    if (
-      forceHls ||
-      usingHls.value ||
-      selectedAudio.value !== null ||
-      (subtitleEnabled.value && selectedSubtitleTrack.value?.renderer === 'bitmap')
-    ) {
+    if (wantsHls) {
       recordEvent('hls-switch');
       await attach_hls(body.stream_url, version);
     } else {
@@ -1810,6 +1916,9 @@ usePlayerShortcuts({
   container: playerContainer,
   media: videoElement,
   video: videoElement,
+  seek: seekPlayback,
+  time: currentTime,
+  duration,
   adjustVolume: (delta) => {
     mediaVol.value = clampMediaVolume(mediaVol.value + delta);
     muted.value = mediaVol.value <= 0;

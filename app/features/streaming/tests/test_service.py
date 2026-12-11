@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 import sys
 import struct
 from collections.abc import Awaitable, Callable
@@ -6,6 +7,7 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import urljoin
 
 import pytest
 import pytest_asyncio
@@ -17,6 +19,19 @@ from app.features.streaming.library.ffprobe import FFProbeResult
 from app.library.config import Config
 from app.library.router import RouteType, get_routes
 from app.tests.helpers import url_for
+
+
+def muxer(*segments: tuple[bytes, str]) -> SimpleNamespace:
+    stdout, stderr = asyncio.StreamReader(), asyncio.StreamReader()
+    offset = 0
+    for data, duration in segments:
+        stderr.feed_data(f"#EXTM3U\n#EXTINF:{duration},\n#EXT-X-BYTERANGE:{len(data)}@{offset}\npipe:1\n".encode())
+        stdout.feed_data(data)
+        offset += len(data)
+    stderr.feed_data(b"#EXT-X-ENDLIST\n")
+    stderr.feed_eof()
+    stdout.feed_eof()
+    return SimpleNamespace(stdout=stdout, stderr=stderr, returncode=0, wait=AsyncMock(return_value=0))
 
 
 @pytest.fixture
@@ -121,31 +136,6 @@ async def test_track_boundaries(manager: service.PlayerManager) -> None:
 
 
 @pytest.mark.asyncio
-async def test_segment_reuse(manager: service.PlayerManager, monkeypatch: pytest.MonkeyPatch) -> None:
-    player = await manager.open("one", "video.mkv")
-    prepared = 0
-
-    async def prepare(_player, _key) -> Path:
-        nonlocal prepared
-        prepared += 1
-        output = manager._root() / f"segment-{prepared}.ts"
-        output.write_bytes(b"prepared")
-        return output
-
-    monkeypatch.setattr(manager, "_prepare", prepare)
-    async with manager.artifact(player, ("segment", 0, 4, None)) as artifact:
-        file = artifact.file
-    await manager.close(player.id, "one")
-    reopened = await manager.open("one", "video.mkv")
-    async with manager.artifact(reopened, ("segment", 0, 4, None)) as artifact:
-        assert artifact.file == file
-    assert prepared == 1
-    async with manager.artifact(reopened, ("segment", 0, 4, 7)) as artifact:
-        assert artifact.file != file
-    assert prepared == 2
-
-
-@pytest.mark.asyncio
 async def test_shared_preparation(manager: service.PlayerManager, monkeypatch: pytest.MonkeyPatch) -> None:
     first = await manager.open("one", "video.mkv")
     second = await manager.open("one", "video.mkv")
@@ -157,7 +147,7 @@ async def test_shared_preparation(manager: service.PlayerManager, monkeypatch: p
         calls += 1
         started.set()
         await asyncio.wait_for(release.wait(), 5)
-        output = manager._root() / "shared.ts"
+        output = manager._root() / "shared.vtt"
         output.write_bytes(b"complete")
         return output
 
@@ -166,7 +156,7 @@ async def test_shared_preparation(manager: service.PlayerManager, monkeypatch: p
     async def use(player: service.Player) -> bytes:
         if player is second:
             joined.set()
-        async with manager.artifact(player, ("segment", 0, None, None)) as artifact:
+        async with manager.artifact(player, ("subtitle", "e8")) as artifact:
             return artifact.file.read_bytes()
 
     tasks = [asyncio.create_task(use(first))]
@@ -175,7 +165,7 @@ async def test_shared_preparation(manager: service.PlayerManager, monkeypatch: p
         tasks.append(asyncio.create_task(use(second)))
         await asyncio.wait_for(joined.wait(), 1)
         await asyncio.wait_for(manager.close(first.id, "one"), 1)
-        assert not first.resource.flights[("segment", 0, None, None)].task.cancelled()
+        assert not first.resource.flights[("subtitle", "e8")].task.cancelled()
         release.set()
         results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 2)
         assert isinstance(results[0], service.PlayerError)
@@ -204,7 +194,7 @@ async def test_close_cancels(manager: service.PlayerManager, monkeypatch: pytest
     monkeypatch.setattr(manager, "_prepare", prepare)
 
     async def use() -> None:
-        async with manager.artifact(player, ("segment", 0, None, None)):
+        async with manager.artifact(player, ("subtitle", "e8")):
             raise AssertionError
 
     task = asyncio.create_task(use())
@@ -250,24 +240,27 @@ async def test_encoder_fallback(manager: service.PlayerManager, monkeypatch: pyt
     monkeypatch.setattr(service, "MAX_JOBS", 1)
     attempts = []
 
-    async def encode(_binary: str, codec: str, _validate) -> None:
+    async def encode(_binary: str, codec: str) -> None:
         attempts.append(codec)
         if codec == "h264_nvenc":
             if failure == "spawn":
                 raise OSError("encoder unavailable")
-            return
+            raise service.StreamingError("Empty output")
         file = manager._root() / "fallback.ts"
         file.write_bytes(b"complete")
-        player.resource.artifacts[("segment", 0, None, None)] = service.Artifact(
-            file=file, content_type="video/mpegts", size=8, touched=0
-        )
+        artifact = service.Artifact(file=file, content_type="video/mp2t", size=8, touched=0, pins=1)
+        player.resource.artifacts[("segment", 0, stream.id)] = artifact
+        stream.window.append(("1.25", artifact))
         stream.next_index += 1
+        stream.complete = True
 
     monkeypatch.setattr(stream, "encode", encode)
-    async with asyncio.timeout(2), manager.artifact(player, ("segment", 0, None, None)) as artifact:
-        assert artifact.file.read_bytes() == b"complete"
+    async with asyncio.timeout(2):
+        assert "#EXTINF:1.25," in await stream.playlist("")
+        async with manager.artifact(player, stream.demand_segment(0)) as artifact:
+            assert artifact.file.read_bytes() == b"complete"
     assert attempts == ["h264_nvenc", "libx264"]
-    assert manager.jobs == 0 and manager.pending == 0
+    assert manager.jobs == 0
 
 
 @pytest.mark.asyncio
@@ -299,7 +292,7 @@ async def test_truncated_segment(manager: service.PlayerManager, monkeypatch: py
     stdout.feed_eof()
     stderr.feed_data(b"#EXTM3U\n#EXTINF:6,\n#EXT-X-BYTERANGE:9@0\npipe:1\n")
     stderr.feed_eof()
-    child = SimpleNamespace(stdout=stdout, stderr=stderr, returncode=0)
+    child = SimpleNamespace(stdout=stdout, stderr=stderr, returncode=0, wait=AsyncMock(return_value=0))
     release = AsyncMock()
     monkeypatch.setattr(encoding, "spawn", AsyncMock(return_value=child))
     monkeypatch.setattr(encoding, "release", release)
@@ -307,10 +300,77 @@ async def test_truncated_segment(manager: service.PlayerManager, monkeypatch: py
     monkeypatch.setattr(encoding.Segments, "_encoders", {})
     async with asyncio.timeout(2):
         with pytest.raises(service.StreamingError, match="Unable to prepare"):
-            async with manager.artifact(player, ("segment", 0, None, None)):
-                raise AssertionError("truncated muxer output must not be delivered")
+            stream = await manager.encoding(player, None, None, None, playlist=True)
+            await stream.playlist("")
     release.assert_awaited_once_with(child)
     assert manager.jobs == 0 and not player.resource.artifacts
+
+
+@pytest.mark.asyncio
+async def test_rolling_playlist(manager: service.PlayerManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    parts = [(bytes([i]), "6.006000") for i in range(7)] + [(b"end", "1.250000")]
+    spawn = AsyncMock(return_value=muxer(*parts))
+    monkeypatch.setattr(encoding, "spawn", spawn)
+    monkeypatch.setattr(encoding, "release", AsyncMock())
+    monkeypatch.setattr(encoding, "select_encoder", AsyncMock(return_value="libx264"))
+    player = await manager.open("one", "video.mkv")
+    stream = await manager.encoding(player, None, None, None, playlist=True)
+    async with asyncio.timeout(2):
+        first = await stream.playlist("")
+        assert "#EXT-X-MEDIA-SEQUENCE:0\n" in first and "segments/2.ts?" in first
+        assert "#EXT-X-ENDLIST" not in first and "segments/3.ts?" not in first
+        for index in (2, 4, 6):
+            while stream.next_index <= index:
+                stream.changed.clear()
+                await stream.changed.wait()
+            key = stream.demand_segment(index)
+            async with manager.artifact(player, key) as artifact:
+                assert artifact.file.read_bytes() == bytes([index])
+        assert stream.task is not None
+        while stream.next_index < len(parts):
+            stream.changed.clear()
+            await stream.changed.wait()
+        stream.demand_segment(7)
+        await asyncio.shield(stream.task)
+        last = await stream.playlist("")
+        assert "#EXT-X-MEDIA-SEQUENCE:3\n" in last and "segments/2.ts?" not in last
+        assert last.endswith("#EXTINF:1.250000,\nsegments/7.ts?\n#EXT-X-ENDLIST\n")
+        assert sum(artifact.pins for artifact in player.resource.artifacts.values()) == 5
+    spawn.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("request_segment", [False, True])
+async def test_cleared_scratch(
+    manager: service.PlayerManager, monkeypatch: pytest.MonkeyPatch, request_segment: bool
+) -> None:
+    monkeypatch.setattr(encoding, "spawn", AsyncMock(side_effect=lambda *_: muxer((b"segment", "1.250000"))))
+    monkeypatch.setattr(encoding, "release", AsyncMock())
+    monkeypatch.setattr(encoding, "select_encoder", AsyncMock(return_value="libx264"))
+    temp = manager._root()
+    manager.root = temp / "player"
+    manager.root.mkdir()
+    player = await manager.open("one", "video.mkv")
+    async with asyncio.timeout(2):
+        await manager.prepare_stream(player, None, 0)
+        stream = await manager.encoding(player, None, None, player.stream)
+        assert "#EXT-X-ENDLIST" in await stream.playlist("")
+        shutil.rmtree(temp)
+        with pytest.raises(service.PlayerError) as error:
+            if request_segment:
+                stream.demand_segment(0)
+            else:
+                await stream.playlist("")
+        assert error.value.status == 410
+
+        await manager.prepare_stream(player, None, 0)
+        stream = await manager.encoding(player, None, None, player.stream)
+        assert "#EXT-X-ENDLIST" in await stream.playlist("")
+        async with manager.artifact(player, stream.demand_segment(0)) as artifact:
+            assert artifact.file.read_bytes() == b"segment"
+        shutil.rmtree(temp)
+        await manager.shutdown(web.Application())
+        assert manager.root is None
 
 
 @pytest.mark.asyncio
@@ -385,6 +445,10 @@ async def test_extracted_resources(manager: service.PlayerManager, monkeypatch: 
         async with manager.artifact(player, ("subtitle", "e8")) as artifact:
             assert artifact.content_type == "text/x-ssa"
     assert len(calls) == 2
+    artifact.file.unlink()
+    async with manager.artifact(player, ("subtitle", "e8")) as recovered:
+        assert recovered.file.read_text() == "[Script Info]\nTitle: Embedded\n"
+    assert len(calls) == 3
 
 
 @pytest.mark.asyncio
@@ -393,24 +457,29 @@ async def test_pinned_capacity(manager: service.PlayerManager, monkeypatch: pyte
     monkeypatch.setattr(service, "MAX_CACHE_BYTES", service.SEGMENT_MAX_BYTES)
 
     async def prepare(_player, key: tuple) -> Path:
-        file = manager._root() / f"segment-{key[1]}.ts"
+        file = manager._root() / f"subtitle-{key[1]}.vtt"
         file.write_bytes(b"prepared")
         return file
 
     monkeypatch.setattr(manager, "_prepare", prepare)
-    async with manager.artifact(player, ("segment", 0, None, None)) as artifact:
+    async with manager.artifact(player, ("subtitle", "e8")) as artifact:
         first = artifact.file
         with pytest.raises(service.PlayerError) as error:
-            async with manager.artifact(player, ("segment", 1, None, None)):
+            async with manager.artifact(player, ("subtitle", "x0")):
                 raise AssertionError
         assert error.value.status == 503
         assert first.exists()
-    async with manager.artifact(player, ("segment", 1, None, None)) as artifact:
+    async with manager.artifact(player, ("subtitle", "x0")) as artifact:
         assert artifact.file.exists() and not first.exists()
 
 
 @pytest.mark.asyncio
-async def test_player_routes(manager: service.PlayerManager, test_client) -> None:
+async def test_player_routes(manager: service.PlayerManager, test_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    child = muxer((b"segment one", "6.006000"), (b"segment two", "4.975000"))
+    spawn = AsyncMock(return_value=child)
+    monkeypatch.setattr(encoding, "spawn", spawn)
+    monkeypatch.setattr(encoding, "release", AsyncMock())
+    monkeypatch.setattr(encoding, "select_encoder", AsyncMock(return_value="libx264"))
     (Path(manager.config.download_path) / "video.jpg").write_bytes(b"artwork")
     handlers = {
         name: partial(route.handler, players=manager)
@@ -440,24 +509,44 @@ async def test_player_routes(manager: service.PlayerManager, test_client) -> Non
         assert response.status == 200 and response.headers["Content-Length"] == "6"
         assert await response.read() == b""
         response = await client.put(
-            url_for("player_refresh", id=id), json={"audio_stream_index": 4, "subtitle_track_id": "e7"}
+            url_for("player_refresh", id=id), json={"audio_stream_index": 4, "subtitle_track_id": "e7", "start": 2.125}
         )
         assert response.status == 200
         selected = await response.json()
         response = await client.get(selected["stream_url"])
         playlist = await response.text()
         assert response.status == 200
-        assert playlist.splitlines()[:5] == [
+        lines = playlist.splitlines()
+        assert lines[:5] == [
             "#EXTM3U",
-            "#EXT-X-VERSION:3",
+            "#EXT-X-VERSION:6",
             "#EXT-X-TARGETDURATION:6",
             "#EXT-X-MEDIA-SEQUENCE:0",
-            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXT-X-INDEPENDENT-SEGMENTS",
         ]
-        assert "#EXTINF:1.000000" in playlist and playlist.endswith("#EXT-X-ENDLIST")
-        assert "segments/2.ts?audio=4&subtitle=e7" in playlist
-        response = await client.get(url_for("player_segment", media=manager.players[id].resource.id, index="3"))
+        assert [line for line in lines if line.startswith("#EXTINF")] == ["#EXTINF:6.006000,", "#EXTINF:4.975000,"]
+        assert lines[-1] == "#EXT-X-ENDLIST"
+        assert "segments/1.ts?audio=4&subtitle=e7&run=" in playlist
+        assert response.headers["Cache-Control"] == "private, no-store"
+        call = spawn.await_args
+        assert call is not None
+        args = call.args[1]
+        assert args[args.index("-ss") + 1] == "2.125000"
+        segment = next(line for line in lines if line.startswith("segments/1.ts"))
+        response = await client.get(urljoin(selected["stream_url"], segment))
+        assert response.status == 200 and await response.read() == b"segment two"
+        assert response.content_type == "video/mp2t"
+        response = await client.get(urljoin(selected["stream_url"], segment.replace("/1.ts", "/3.ts")))
         assert response.status == 404
+        response = await client.put(url_for("player_refresh", id=id), json={"start": 13})
+        assert response.status == 400
+        response = await client.put(url_for("player_refresh", id=id), json={})
+        assert (await response.json())["stream_url"] == selected["stream_url"]
+        response = await client.put(url_for("player_refresh", id=id), json={"start": 6.75})
+        assert response.status == 200
+        assert (await response.json())["stream_url"] != selected["stream_url"]
+        response = await client.get(selected["stream_url"])
+        assert response.status == 410
         response = await client.put(url_for("player_refresh", id=id), json={"audio_stream_index": True})
         assert response.status == 400
         manager.players[id].resource.file.write_bytes(b"replacement")
@@ -526,11 +615,15 @@ async def test_delivery_guard(
     player = await manager.open("shared", "video.mkv")
     if shared:
         await manager.open("shared", "video.mkv")
-    encoding = AsyncMock(spec=service.Encoding)
-    player.resource.encodings[(None, None)] = encoding
+    stream = service.Encoding(manager, player.resource, None, None)
+    player.resource.encodings[(None, None)] = stream
+    close = AsyncMock(wraps=stream.close)
+    monkeypatch.setattr(stream, "close", close)
     file = manager._root() / "prepared.ts"
     file.write_bytes(b"x" * 131072)
-    monkeypatch.setattr(manager, "_prepare", AsyncMock(return_value=file))
+    player.resource.artifacts[("segment", 0, stream.id)] = service.Artifact(
+        file=file, content_type="video/mp2t", size=131072, touched=0
+    )
     chunks: list[bytes] = []
     request = make_mocked_request("GET", "/", match_info={"media": player.resource.id, "index": "0"})
 
@@ -563,10 +656,10 @@ async def test_delivery_guard(
     assert response.closed
     assert len(chunks) == (0 if change == "disconnect" else 1)
     assert all(artifact.pins == 0 for artifact in player.resource.artifacts.values())
-    if shared:
-        encoding.close.assert_not_awaited()
+    if shared or change == "disconnect":
+        close.assert_not_awaited()
     else:
-        encoding.close.assert_awaited_once()
+        close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -578,28 +671,28 @@ async def test_media_ownership(manager: service.PlayerManager, monkeypatch: pyte
     async def prepare(_player, _key) -> Path:
         started.set()
         await asyncio.wait_for(release.wait(), 3)
-        file = manager._root() / "shared.ts"
+        file = manager._root() / "shared.vtt"
         file.write_bytes(b"complete")
         return file
 
-    async def use(player: service.Player, index: int) -> bytes:
-        async with manager.artifact(player, ("segment", index, None, None), shared=True) as artifact:
+    async def use(player: service.Player, track: str) -> bytes:
+        async with manager.artifact(player, ("subtitle", track), shared=True) as artifact:
             return artifact.file.read_bytes()
 
     monkeypatch.setattr(manager, "_prepare", prepare)
-    task = asyncio.create_task(use(first, 0))
+    task = asyncio.create_task(use(first, "e8"))
     try:
         await asyncio.wait_for(started.wait(), 1)
         first.expires = 0
         assert await manager.media(first.resource.id, "one") is second
         await asyncio.wait_for(manager.close(first.id, "one"), 1)
-        assert not first.resource.flights[("segment", 0, None, None)].task.cancelled()
+        assert not first.resource.flights[("subtitle", "e8")].task.cancelled()
         assert await manager.media(first.resource.id, "one") is second
         release.set()
         assert await asyncio.wait_for(task, 2) == b"complete"
         started.clear()
         release.clear()
-        task = asyncio.create_task(use(second, 1))
+        task = asyncio.create_task(use(second, "x0"))
         await asyncio.wait_for(started.wait(), 1)
         await asyncio.wait_for(manager.close(second.id, "one"), 1)
         with pytest.raises(asyncio.CancelledError):

@@ -46,18 +46,10 @@ class SegmentIndexError(StreamingError):
     pass
 
 
-def segment_window(index: int, duration: float, stride: float = SEGMENT_DURATION) -> tuple[float, float]:
-    if not math.isfinite(duration) or duration <= 0 or not math.isfinite(stride) or stride <= 0:
+def validate_duration(duration: float) -> None:
+    if not math.isfinite(duration) or duration <= 0:
         msg = "Media duration must be finite and positive."
         raise StreamingError(msg)
-    if duration / stride > 100000:
-        msg = "Media duration exceeds the playlist capacity."
-        raise StreamingError(msg)
-    if isinstance(index, bool) or not isinstance(index, int) or index < 0 or index >= math.ceil(duration / stride):
-        msg_0 = "Segment index is outside the media duration."
-        raise SegmentIndexError(msg_0)
-    start = index * stride
-    return start, min(stride, duration - start)
 
 
 def font_metadata(data: bytes) -> dict:
@@ -594,14 +586,14 @@ class Segments:
 
     def __init__(
         self,
-        index: int,
+        start: float,
         *,
         probe: FFProbeResult | None = None,
         audio: int | None = None,
         subtitle: int | None = None,
     ):
         config = Config.get_instance()
-        self.index = index
+        self.start = start
         self.probe = probe
         self.audio = audio
         self.subtitle = subtitle
@@ -609,8 +601,7 @@ class Segments:
 
     async def build_ffmpeg_args(self, file: Path, s_codec: str) -> list[str]:
         ff = self.probe or await ffprobe(file)
-        duration = float(ff.metadata["duration"])
-        start, _ = segment_window(self.index, duration)
+        start = self.start
         if self.audio is not None and not any(stream.index == self.audio for stream in ff.audio):
             msg = "Unknown audio stream."
             raise StreamingError(msg)
@@ -639,12 +630,6 @@ class Segments:
             "error",
             "-ss",
             f"{start:.6f}",
-            "-t",
-            f"{duration - start:.6f}",
-            "-readrate",
-            "1",
-            "-readrate_initial_burst",
-            f"{SEGMENT_DURATION * (ENCODE_AHEAD + 1):.6f}",
             *input_args,
             "-i",
             f"file:{file}",
@@ -653,6 +638,8 @@ class Segments:
         ]
         if builder:
             video = [
+                "-fps_mode",
+                "cfr",
                 "-flags",
                 "+cgop",
                 "-bf",
@@ -692,8 +679,6 @@ class Segments:
             *args,
             "-sn",
             "-dn",
-            "-output_ts_offset",
-            f"{start:.6f}",
             "-f",
             "hls",
             "-hls_time",

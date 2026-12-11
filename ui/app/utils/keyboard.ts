@@ -6,6 +6,11 @@ export const clampMediaTime = (media: HTMLMediaElement, nextTime: number) => {
   media.currentTime = Math.min(Math.max(nextTime, 0), duration);
 };
 
+const seek = (ctx: KeyboardShortcutContext, time: number) => {
+  if (ctx.seek) ctx.seek(time);
+  else clampMediaTime(ctx.video, time);
+};
+
 export const clampMediaVolume = (volume: number) => {
   if (!Number.isFinite(volume)) {
     return 1;
@@ -26,11 +31,11 @@ export const playPause = (ctx: KeyboardShortcutContext) => {
 };
 
 export const rewind = (ctx: KeyboardShortcutContext, seconds: number = 10) => {
-  clampMediaTime(ctx.video, ctx.video.currentTime - seconds);
+  seek(ctx, (ctx.time ?? ctx.video.currentTime) - seconds);
 };
 
 export const forward = (ctx: KeyboardShortcutContext, seconds: number = 10) => {
-  clampMediaTime(ctx.video, ctx.video.currentTime + seconds);
+  seek(ctx, (ctx.time ?? ctx.video.currentTime) + seconds);
 };
 
 export const mute = (ctx: KeyboardShortcutContext) => {
@@ -58,20 +63,21 @@ export const frameStep = (
 
   // Frame step by ~33ms (approximately 1 frame at 30fps, ~16.7ms at 60fps)
   const frameStep = 'forward' === direction ? 0.033 : -0.033;
-  clampMediaTime(ctx.video, ctx.video.currentTime + frameStep);
+  seek(ctx, (ctx.time ?? ctx.video.currentTime) + frameStep);
 };
 
 export const seekToPercent = (ctx: KeyboardShortcutContext, percent: number) => {
-  ctx.video.currentTime = (percent / 100) * ctx.video.duration;
+  seek(ctx, (percent / 100) * (ctx.duration ?? ctx.video.duration));
 };
 
 export const seekStart = (ctx: KeyboardShortcutContext) => {
-  ctx.video.currentTime = 0;
+  seek(ctx, 0);
 };
 
 export const seekEnd = (ctx: KeyboardShortcutContext) => {
-  if (Number.isFinite(ctx.video.duration)) {
-    ctx.video.currentTime = ctx.video.duration;
+  const duration = ctx.duration ?? ctx.video.duration;
+  if (Number.isFinite(duration)) {
+    seek(ctx, duration);
   }
 };
 

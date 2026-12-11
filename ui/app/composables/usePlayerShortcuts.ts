@@ -30,6 +30,9 @@ type UsePlayerShortcutsOptions = {
   enabled: MaybeRefOrGetter<boolean>;
   media: MaybeRefOrGetter<HTMLMediaElement | null>;
   video: MaybeRefOrGetter<HTMLVideoElement | null>;
+  seek?: (time: number) => void;
+  time?: MaybeRefOrGetter<number>;
+  duration?: MaybeRefOrGetter<number>;
   adjustVolume?: (delta: number) => void;
   canToggleSubs: MaybeRefOrGetter<boolean>;
   helpOpen?: Ref<boolean>;
@@ -72,7 +75,12 @@ export function usePlayerShortcuts(options: UsePlayerShortcutsOptions) {
       return;
     }
 
-    const ctx: KeyboardShortcutContext = { video: media };
+    const ctx: KeyboardShortcutContext = {
+      video: media,
+      seek: options.seek,
+      time: toValue(options.time),
+      duration: toValue(options.duration),
+    };
 
     const key = event.key.toLowerCase();
     if (hasModifierKey(event) && !['f', '?', '/'].includes(key)) {

@@ -2406,7 +2406,7 @@ When supplied, `definition` is a complete nested Definition object rather than a
 ---
 
 ### PUT /api/player/leases/{id}
-**Purpose**: Refresh a player and optionally change its audio and subtitle selections.
+**Purpose**: Refresh a player, change tracks, or prepare an HLS stream at a playback position.
 
 **Path Parameter**:
 - `id` = The `player_id` returned by the open response.
@@ -2415,16 +2415,18 @@ When supplied, `definition` is a complete nested Definition object rather than a
 ```json
 {
   "audio_stream_index": 4,
-  "subtitle_track_id": "e7"
+  "subtitle_track_id": "e7",
+  "start": 42.5
 }
 ```
 
 **Body Parameters**:
 - `audio_stream_index` = Absolute source audio stream index, or `null` to use the source's default audio.
 - `subtitle_track_id` = Subtitle ID from the open response, or `null` to disable subtitles.
+- `start` = Optional position in seconds. Accepts a number from `0` up to, but excluding, the source duration.
 
 **Response**:
-- Save shape as returned by the open response.
+- Same shape as the open response. If you send `start`, `stream_url` includes a new `run` value.
 
 **Notes**:
 - Omitted fields retain their values. Send `{}` to refresh the lifetime without changing selections.
@@ -2473,7 +2475,7 @@ Original media bytes with the file's MIME type. Supports range, HEAD and conditi
 ---
 
 ### GET /api/player/media/{resource}/stream.m3u8
-**Purpose**: Generate a VOD HLS playlist for the selected audio and subtitle tracks.
+**Purpose**: Return the current HLS playlist for the selected tracks.
 
 **Path Parameter**:
 - `resource` = Playback resource ID.
@@ -2481,20 +2483,23 @@ Original media bytes with the file's MIME type. Supports range, HEAD and conditi
 **Query Parameters**:
 - `audio` = Absolute audio stream index, or `auto` to use the source's default audio (default: `auto`).
 - `subtitle` = Subtitle ID from the open response, or `off` to disable subtitles (default: `off`).
+- `run` = Playback run from `stream_url`. If omitted, the server uses a shared run that starts encoding at zero.
 
 **Response**:
 M3U8 text (`Content-Type: application/vnd.apple.mpegurl`).
 
 **Notes**:
 - Bitmap tracks use HLS burn-in; text tracks use their subtitle URLs.
-- `Cache-Control: private, max-age=300`.
+- Segment lengths follow the encoder's cuts. The playlist updates as the server prepares segments.
+- `Cache-Control: private, no-store`.
 
 **Errors**:
 - `400 INVALID` if a track selection is invalid or unsupported.
 - `404 NOT_FOUND` if the resource is missing or inaccessible.
 - `409 CONFLICT` if the source generation changed.
-- `410 EXPIRED` if the player expired.
+- `410 EXPIRED` if the player or playback run expired.
 - `503 UNAVAILABLE` if the player service is unavailable.
+- `502 INTERNAL_ERROR` if encoding fails.
 
 ---
 
@@ -2503,23 +2508,24 @@ M3U8 text (`Content-Type: application/vnd.apple.mpegurl`).
 
 **Path Parameters**:
 - `resource` = Playback resource ID.
-- `index` = Zero-based index of a six-second segment.
+- `index` = Segment sequence number from the playlist.
 
 **Query Parameters**:
 - `audio` = Absolute audio stream index, or `auto` (default: `auto`).
 - `subtitle` = Subtitle ID from the open response, or `off` (default: `off`).
+- `run` = Playback run from the segment URL.
 
 **Response**:
-MPEG-TS bytes (`Content-Type: video/mpegts`).
+MPEG-TS bytes (`Content-Type: video/mp2t`).
 
 **Notes**:
 - `Cache-Control: private, max-age=300`.
 
 **Errors**:
 - `400 INVALID` if a track selection is invalid or unsupported.
-- `404 NOT_FOUND` if the resource is missing, inaccessible or the index is outside the media duration.
+- `404 NOT_FOUND` if the resource or segment is unavailable.
 - `409 CONFLICT` if the source generation changed.
-- `410 EXPIRED` if the player expired.
+- `410 EXPIRED` if the player or playback run expired.
 - `503 UNAVAILABLE` if FFmpeg or the service is unavailable, or the server is busy.
 - `502 INTERNAL_ERROR` if encoding fails.
 
