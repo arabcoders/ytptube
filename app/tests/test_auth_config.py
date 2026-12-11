@@ -159,6 +159,56 @@ trusted_proxies = ['10.0.0.0/24']
     assert str(config.external_auth.remote_user.trusted_proxies[0]) == "10.0.0.0/24"
 
 
+def test_retry_errors_config(config_env: Path) -> None:
+    (config_env / "config.toml").write_text(
+        """[auth]
+external_user = 'owner'
+[downloads.retry_errors]
+global = ['Connection reset by peer', { regex = 'HTTP Error 50[234]\\b' }]
+YouTube = ['Sign in to confirm you’re not a bot']
+youtube = ['Another retryable error']
+""",
+        encoding="utf-8",
+    )
+
+    config = Config.get_instance()
+
+    assert config.external_auth.external_user == "owner"
+    assert config.retry_errors == {
+        "global": ("Connection reset by peer", re.compile(r"HTTP Error 50[234]\b", re.IGNORECASE)),
+        "youtube": ("Sign in to confirm you’re not a bot", "Another retryable error"),
+    }
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[downloads]\nretry_errors = ['Connection reset by peer']\n",
+        "[downloads.retry_errors]\nglobal = 'Connection reset by peer'\n",
+        "[downloads.retry_errors]\nyoutube = ['  ']\n",
+        "[downloads.retry_errors]\nyoutube = [403]\n",
+        "[downloads.retry_errors]\nyoutube = [{ regex = '  ' }]\n",
+        "[downloads.retry_errors]\nyoutube = [{ regex = 403 }]\n",
+        "[downloads.retry_errors]\nyoutube = [{ pattern = 'HTTP Error 50[234]' }]\n",
+    ],
+)
+def test_invalid_retry_errors(config_env: Path, content: str) -> None:
+    (config_env / "config.toml").write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"downloads\.retry_errors"):
+        Config.get_instance()
+
+
+def test_retry_regex_error(config_env: Path) -> None:
+    (config_env / "config.toml").write_text(
+        "[downloads.retry_errors]\nyoutube = ['literal', { regex = '[invalid' }]\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"downloads\.retry_errors\.youtube\[1\]\.regex"):
+        Config.get_instance()
+
+
 def test_oidc_file_secrets(config_env: Path) -> None:
     secrets = config_env / "secrets"
     secrets.mkdir()

@@ -35,6 +35,8 @@ SUPPORTED_CODECS: tuple[str, ...] = ("h264_qsv", "h264_nvenc", "h264_amf", "h264
 
 _HTTP_TOKEN: re.Pattern[str] = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 
+type RetryRule = str | re.Pattern[str]
+
 
 @dataclass(frozen=True, kw_only=True)
 class OidcConfig:
@@ -58,18 +60,19 @@ class ExternalAuthConfig:
     remote_user: RemoteUserConfig
 
 
-def _external_auth_config(config_path: str) -> ExternalAuthConfig:
-    path = Path(config_path) / "config.toml"
+def _load_toml(path: Path) -> dict[str, object]:
     if not path.exists():
-        data: dict[str, object] = {}
-    else:
-        try:
-            with path.open("rb") as file:
-                data = tomllib.load(file)
-        except tomllib.TOMLDecodeError as exc:
-            msg = "Invalid config.toml TOML"
-            raise ValueError(msg) from exc
+        return {}
 
+    try:
+        with path.open("rb") as file:
+            return tomllib.load(file)
+    except tomllib.TOMLDecodeError as exc:
+        msg = "Invalid config.toml TOML"
+        raise ValueError(msg) from exc
+
+
+def _external_auth_config(data: dict[str, object], base_dir: Path) -> ExternalAuthConfig:
     auth = data.get("auth", {})
     if not isinstance(auth, dict):
         msg = "auth must be a table"
@@ -100,7 +103,7 @@ def _external_auth_config(config_path: str) -> ExternalAuthConfig:
             raise ValueError(msg)
 
         for key in ("client_id", "client_secret"):
-            values[key] = resolve_secret(values[key], base_dir=path.parent)
+            values[key] = resolve_secret(values[key], base_dir=base_dir)
 
         oidc = OidcConfig(**values)
 
@@ -145,6 +148,51 @@ def _external_auth_config(config_path: str) -> ExternalAuthConfig:
     )
 
 
+def _retry_rule(value: object, field: str) -> RetryRule:
+    if isinstance(value, str) and value.strip():
+        return value
+
+    if not isinstance(value, dict) or value.keys() != {"regex"}:
+        msg = f"{field} must be a non-empty string or a table with a regex key"
+        raise ValueError(msg)
+
+    pattern = value["regex"]
+    if not isinstance(pattern, str) or not pattern.strip():
+        msg = f"{field}.regex must be a non-empty string"
+        raise ValueError(msg)
+
+    try:
+        return re.compile(pattern, re.IGNORECASE)
+    except (re.error, OverflowError) as exc:
+        msg = f"Invalid regular expression at {field}.regex: {exc!s}"
+        raise ValueError(msg) from exc
+
+
+def _retry_errors_config(data: dict[str, object]) -> dict[str, tuple[RetryRule, ...]]:
+    downloads = data.get("downloads", {})
+    if not isinstance(downloads, dict):
+        msg = "downloads must be a table"
+        raise ValueError(msg)
+
+    entries = downloads.get("retry_errors", {})
+    if not isinstance(entries, dict):
+        msg = "downloads.retry_errors must be a table"
+        raise ValueError(msg)
+
+    rules: dict[str, tuple[RetryRule, ...]] = {}
+    for name, values in entries.items():
+        field = f"downloads.retry_errors.{name}"
+        if not isinstance(values, list):
+            msg = f"{field} must be an array"
+            raise ValueError(msg)
+
+        key = name.casefold()
+        parsed = tuple(_retry_rule(value, f"{field}[{index}]") for index, value in enumerate(values))
+        rules[key] = (*rules.get(key, ()), *parsed)
+
+    return rules
+
+
 def native_defaults() -> dict[str, Any]:
     import platformdirs
 
@@ -183,6 +231,8 @@ class Config(metaclass=Singleton):
 
     retry_fresh: bool = False
     """Use a fresh download on the final retry attempt."""
+
+    retry_errors: dict[str, tuple[RetryRule, ...]]
 
     temp_path: str = "/tmp"
     """The path to the temporary directory."""
@@ -425,6 +475,7 @@ class Config(metaclass=Singleton):
         "download_path",
         "app_path",
         "external_auth",
+        "retry_errors",
     )
     "The variables that are set manually."
 
@@ -548,8 +599,11 @@ class Config(metaclass=Singleton):
         self.config_path = os.environ.get("YTP_CONFIG_PATH", None) or runtime_defaults.get(
             "config_path", str(Path(baseDefaultPath) / "var" / "config")
         )
-        self.external_auth = _external_auth_config(self.config_path)
-        envFile: Path = Path(self.config_path) / ".env"
+        config_dir = Path(self.config_path)
+        data = _load_toml(config_dir / "config.toml")
+        self.external_auth = _external_auth_config(data, config_dir)
+        self.retry_errors = _retry_errors_config(data)
+        envFile: Path = config_dir / ".env"
 
         if envFile.exists():
             load_dotenv(envFile)

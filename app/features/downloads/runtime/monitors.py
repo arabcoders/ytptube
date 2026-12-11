@@ -11,6 +11,8 @@ from app.library.logging import get_logger
 from app.library.Utils import dt_delta, str_to_dt
 
 if TYPE_CHECKING:
+    from app.library.config import RetryRule
+
     from .queue_manager import DownloadQueue
 
 LOG = get_logger()
@@ -23,12 +25,12 @@ RETRYABLE_ERRORS = (
 )
 
 
-def is_retryable_error(error: str | None) -> bool:
+def is_retryable_error(error: str | None, rules: tuple["RetryRule", ...] = RETRYABLE_ERRORS) -> bool:
     if not error:
         return False
 
-    error = error.lower()
-    return any(marker in error for marker in RETRYABLE_ERRORS)
+    text = error.casefold()
+    return any(rule.casefold() in text if isinstance(rule, str) else rule.search(error) is not None for rule in rules)
 
 
 async def check_for_stale(queue: "DownloadQueue") -> None:
@@ -252,14 +254,23 @@ async def check_retries(queue: "DownloadQueue") -> None:
     if retry_limit < 1 or queue.is_paused():
         return
 
+    rules = queue.config.retry_errors
+    common = (*RETRYABLE_ERRORS, *rules.get("global", ()))
+    scoped = {name: phrases for name, phrases in rules.items() if name != "global"}
+
     items = await queue.done.get_many_by_status("error")
     for id, item in items:
-        if item.info.status != "error" or item.is_live or not is_retryable_error(item.info.error):
+        if item.info.status != "error" or item.is_live:
             continue
 
         retry_attempt = item.info.extras.get("retry_attempt", 0)
         if not isinstance(retry_attempt, int) or retry_attempt >= retry_limit:
             continue
+
+        if not is_retryable_error(item.info.error, common):
+            extractor = item.info.get_extractor() if scoped else None
+            if not extractor or not is_retryable_error(item.info.error, scoped.get(extractor.casefold(), ())):
+                continue
 
         retry_attempt += 1
         cli = item.info.cli
@@ -272,7 +283,7 @@ async def check_retries(queue: "DownloadQueue") -> None:
         if fresh:
             cli: str = f"{cli}\n--no-continue".strip()
 
-        extras = {**item.info.extras, "retry_attempt": retry_attempt}
+        item.info.extras["retry_attempt"] = retry_attempt
         LOG.info(
             "Retrying failed download '%s' (%d/%d)%s.",
             item.info.title,
@@ -303,7 +314,7 @@ async def check_retries(queue: "DownloadQueue") -> None:
                     cookies=item.info.cookies or "",
                     template=item.info.template or "",
                     cli=cli,
-                    extras=extras,
+                    extras=item.info.extras.copy(),
                     requeued=True,
                 )
             )

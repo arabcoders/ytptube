@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import signal
 import time
 from datetime import UTC, datetime
@@ -132,7 +133,7 @@ class TestScheduledRetry:
         cast(Any, info).get_ytdlp_opts = lambda: SimpleNamespace(get_all=lambda: {"continuedl": continuedl})
         item = SimpleNamespace(info=info, is_live=False)
         queue: Any = SimpleNamespace(
-            config=SimpleNamespace(retry=retry, retry_fresh=retry_fresh),
+            config=SimpleNamespace(retry=retry, retry_fresh=retry_fresh, retry_errors={}),
             is_paused=lambda: False,
             done=SimpleNamespace(empty=lambda: True, items=lambda: [], put=AsyncMock()),
             clear=AsyncMock(),
@@ -159,6 +160,61 @@ class TestScheduledRetry:
         assert retry.extras["retry_attempt"] == 1
         assert retry.cli == "--format best"
         assert retry.requeued is True
+
+    @pytest.mark.parametrize(
+        ("extractor", "warnings", "error", "retry"),
+        [
+            ("Youtube", ("[youtube] Sign in to confirm you’re not a bot.",), "Requested format is not available", True),
+            ("vimeo", ("[vimeo] Sign in to confirm you’re not a bot.",), "Requested format is not available", False),
+            ("youtube", (), "Requested format is not available", False),
+            ("youtube", (), "The request failed: CONNECTION RESET BY PEER (SOCKET)", True),
+            ("vimeo", (), "The request failed: CONNECTION RESET BY PEER (SOCKET)", True),
+            ("vimeo", (), "The request failed: CONNECTION RESET BY PEER SOCKET", False),
+            ("vimeo", (), "http error 503: Service unavailable", True),
+            ("vimeo", (), "HTTP Error 500: Internal server error", False),
+            ("youtube", (), "Unable to download fragment 12", True),
+            ("vimeo", (), "Unable to download fragment 12", False),
+            ("vimeo", (), "HTTP Error 403: Forbidden", True),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_custom_retry_rules(self, extractor: str, warnings: tuple[str, ...], error: str, retry: bool) -> None:
+        from app.features.downloads.runtime.monitors import check_retries
+
+        queue = self.queue()
+        queue.config.retry_errors = {
+            "global": ("Connection reset by peer (socket)", re.compile(r"\bHTTP Error 50[234]\b", re.IGNORECASE)),
+            "youtube": (
+                "Sign in to confirm you’re not a bot",
+                re.compile(r"unable to download fragment \d+", re.IGNORECASE),
+            ),
+        }
+        item = queue.done.get_many_by_status.return_value[0][1]
+        item.info.archive_id = f"{extractor} video"
+        item.info.error = NestedLogger(Mock(), warnings).failure_message(error)
+
+        await check_retries(queue)
+
+        assert queue.add.await_count == int(retry)
+
+    @pytest.mark.parametrize("raises", [False, True])
+    @pytest.mark.asyncio
+    async def test_rejected_retry_counts(self, raises: bool) -> None:
+        from app.features.downloads.runtime.monitors import check_retries
+
+        queue = self.queue(retry=1)
+        queue.add.return_value = {"status": "error", "msg": "Unable to extract info."}
+        if raises:
+            queue.add.side_effect = RuntimeError("Unable to extract info.")
+
+        await check_retries(queue)
+
+        queue.done.put.assert_awaited_once()
+        assert queue.done.put.await_args.args[0].info.extras["retry_attempt"] == 1
+
+        await check_retries(queue)
+
+        queue.add.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_retry_fresh(self) -> None:

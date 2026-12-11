@@ -106,6 +106,26 @@ Set **Max concurrent downloads** on a preset. Use `0` or leave it blank for no p
 `YTP_MAX_WORKERS_FOR_<EXTRACTOR_NAME>` is deprecated and will be removed in future undetermined version, please migrate 
 to using **max concurrent downloads** field in preset add/edit form.
 
+## How do I retry downloads for specific errors?
+
+Set `YTP_RETRY` to the number of automatic retry attempts for failed non-live downloads. The default, `0`,
+turns retries off. YTPTube recognizes HTTP errors `403`, `410`, and `416`, and errors that contain `bytes read`.
+
+To add more retry rules, edit `config.toml` in your configuration directory (`/config` in Docker by default).
+Restart YTPTube to load the file.
+
+```toml
+[downloads.retry_errors]
+global = ["Connection reset by peer", { regex = 'HTTP Error 50[234]\b' }]
+youtube = ["Sign in to confirm you’re not a bot"]
+```
+
+An extractor is the part of yt-dlp that handles a site. Use its key, such as `youtube`, for site-specific rules.
+YTPTube checks the saved error against the built-in, `global`, and matching extractor lists.
+Any one rule can match. A string matches literal text. Use `{ regex = 'pattern' }` to search for a regular expression.
+Use single quotes around patterns to preserve backslashes. Both types of rule ignore case and cannot be blank.
+If `YTP_RETRY_FRESH=true`, the last retry starts from scratch.
+
 ## How do I run Toolbox tools after a download?
 
 Edit preset settings. Under **Actions > After download**, add the tools you want to run.
