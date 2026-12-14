@@ -88,7 +88,7 @@ class Download:
             info=self.info,
             temp_dir=self.temp_dir,
             temp_disabled=bool(config.temp_disabled),
-            temp_keep=bool(config.temp_keep),
+            temp_keep=config.temp_max_age < 0,
             logger=self.logger,
         )
 

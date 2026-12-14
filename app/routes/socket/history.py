@@ -50,7 +50,7 @@ async def item_delete(queue: DownloadQueue, notify: EventBus, sid: str, data: di
         notify.emit(Events.LOG_ERROR, title="Invalid Request", message="No item ID provided.", to=sid)
         return
 
-    await queue.clear([id], remove_file=bool(data.get("remove_file", False)))
+    await queue.clear([id], remove_file=bool(data.get("remove_file", False)), discard_temp=True)
 
 
 @route(RouteType.SOCKET, "item_start", "item_start")

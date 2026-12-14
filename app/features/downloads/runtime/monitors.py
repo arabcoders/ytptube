@@ -1,5 +1,7 @@
 """Queue monitoring functions."""
 
+import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,9 +12,12 @@ from app.library.Events import Events
 from app.library.logging import get_logger
 from app.library.Utils import dt_delta, str_to_dt
 
+from .temp_manager import discard_temp, read_marker, temp_name
+
 if TYPE_CHECKING:
     from app.library.config import RetryRule
 
+    from .core import Download
     from .queue_manager import DownloadQueue
 
 LOG = get_logger()
@@ -422,6 +427,36 @@ async def delete_old_history(queue: "DownloadQueue") -> None:
             titles[0],
             extra={"deleted_count": len(titles), "titles": titles},
         )
+
+
+async def cleanup_temp(queue: "DownloadQueue", items: list[tuple[str, "Download"]] | None = None) -> None:
+    config = queue.config
+    if config.temp_disabled or config.temp_max_age < 0 or not config.temp_path:
+        return
+
+    root = Path(config.temp_path)
+    cutoff = None
+    if items is not None:
+        targets = [(root / temp_name(item.info), key) for key, item in items]
+    else:
+        if config.temp_max_age == 0 or not root.is_dir():
+            return
+        cutoff = time.time() - config.temp_max_age * 86400
+        targets = []
+        for path in root.glob("*"):
+            if marker := read_marker(path):
+                targets.append((path, marker["download_id"]))
+
+    if not targets:
+        return
+
+    busy = {temp_name(item.info) for _, item in queue.queue.items()}
+    busy.update(temp_name(item.info) for item in queue.pool.get_active_downloads().values())
+    for path, owner in targets:
+        if path.name in busy or (items is None and await queue.done.exists(key=owner)):
+            continue
+        if owner not in queue.queue:
+            await asyncio.to_thread(discard_temp, path, owner, cutoff)
 
 
 async def cleanup_thumbnails(queue: "DownloadQueue") -> None:

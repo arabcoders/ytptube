@@ -15,89 +15,88 @@ additional application settings.
 <details>
 <summary>Click to expand all environment variables</summary>
 
-| Environment Variable            | Description                                                         | Default               |
-| ------------------------------- | ------------------------------------------------------------------- | --------------------- |
-| TZ                              | The timezone to use for the application                             | `(not_set)`           |
-| YTP_OUTPUT_TEMPLATE             | The template for the filenames of the downloaded videos             | `%(title)s.%(ext)s`   |
-| YTP_FILENAME_TRIM               | Remove overlong filename content from `start`, `middle`, or `end`   | `(empty)`             |
-| YTP_FILENAME_TRIM_REGEXES       | JSON array of regexes matching filename content that must be kept   | `[]`                  |
-| YTP_DEFAULT_PRESET              | The default preset to use for the download                          | `default`             |
-| YTP_INSTANCE_TITLE              | The title of the instance                                           | `(not_set)`           |
-| YTP_FILE_LOGGING                | Whether to log to file                                              | `true`                |
-| YTP_DOWNLOAD_PATH               | Path to where the downloads will be saved                           | `/downloads`          |
-| YTP_MAX_WORKERS                 | The maximum number of workers to use for downloading                | `20`                  |
-| YTP_MAX_WORKERS_PER_EXTRACTOR   | The maximum number of concurrent downloads per extractor            | `2`                   |
-| YTP_MONITOR_ENABLED             | Enable app resource monitoring                                      | `false`               |
-| YTP_MONITOR_INTERVAL            | Sampling interval in seconds for resource monitoring                | `30`                  |
-| YTP_MONITOR_RETENTION_HOURS     | How many hours to retain raw monitor samples in the stats database  | `24`                  |
-| YTP_DISABLE_AUTH                | Disable application authentication                                  | `false`               |
-| YTP_AUTH_SESSION_DAYS           | Number of days before browser sessions expire (minimum `1`)         | `30`                  |
-| YTP_CORS_ORIGINS                | Comma-separated exact origins, or `*` for non-cookie clients        | `*`                   |
-| YTP_TRUSTED_PROXIES             | Comma-separated proxy IP addresses and/or CIDRs trusted for XFF     | `(empty)`             |
-| YTP_CONSOLE_ENABLED             | Whether to enable the console                                       | `false`               |
-| YTP_REMOVE_FILES                | Remove the actual file when clicking the remove button              | `false`               |
-| YTP_CONFIG_PATH                 | Path to where the config files will be stored.                      | `/config`             |
-| YTP_TEMP_PATH                   | Path to where tmp files are stored.                                 | `/tmp`                |
-| YTP_TEMP_KEEP                   | Whether to keep the Individual video temp directory or remove it    | `false`               |
-| YTP_HOST                        | Which IP address to bind to                                         | `0.0.0.0`             |
-| YTP_PORT                        | Which port to bind to                                               | `8081`                |
-| YTP_MAX_REQUEST_SIZE            | Maximum HTTP request body size in MiB. Minimum is `1`               | `5`                   |
-| YTP_LOG_LEVEL                   | Log level                                                           | `info`                |
-| YTP_STREAMER_VCODEC             | The video encoding codec, default to GPU and fallback to software   | `""`                  |
-| YTP_STREAMER_ACODEC             | The audio codec to use for in-browser streaming                     | `aac`                 |
-| YTP_VAAPI_DEVICE                | The VAAPI device to use for hardware acceleration.                  | `/dev/dri/renderD128` |
-| YTP_ACCESS_LOG                  | Whether to log access to the web server                             | `true`                |
-| YTP_DEBUG                       | Whether to turn on debug mode                                       | `false`               |
-| YTP_DEBUGPY_PORT                | The port to use for the debugpy debugger                            | `5678`                |
-| YTP_DEBUGPY_HOST                | The host to use for the debugpy debugger                            | `0.0.0.0`             |
-| YTP_EXTRACT_INFO_TIMEOUT        | The timeout for extracting video information                        | `70`                  |
-| YTP_EXTRACT_INFO_KEEP_ALIVE     | Keep extract info worker processes alive between requests           | `false`               |
-| YTP_PIP_PACKAGES                | A space separated list of pip packages to install                   | `(not_set)`           |
-| YTP_PIP_IGNORE_UPDATES          | Do not update the custom pip packages                               | `false`               |
-| YTP_PYTHON_PATH                 | Extra python library directory                                      | `(not_set)`           |
-| YTP_PICTURES_BACKENDS           | A comma separated list of picture URLs to use                       | `(default)`           |
-| YTP_BROWSER_CONTROL_ENABLED     | Whether to enable the file browser actions                          | `false`               |
-| YTP_BGUTIL_ENABLED              | Whether to run the bundled PO-token provider                        | `true`                |
-| YTP_YTDLP_AUTO_UPDATE           | Whether to enable the auto update for yt-dlp                        | `true`                |
-| YTP_YTDLP_DEBUG                 | Whether to turn debug logging for the internal `yt-dlp` package     | `false`               |
-| YTP_YTDLP_VERSION               | The version of yt-dlp to use. Defaults to latest version            | `(not_set)`           |
-| YTP_BROWSER_URL                 | Remote browser endpoint for the browser extractor                   | `(not_set)`           |
-| YTP_FLARESOLVERR_URL            | FlareSolverr or Trawl endpoint URL.                                 | `(not_set)`           |
-| YTP_FLARESOLVERR_MAX_TIMEOUT    | Max FlareSolverr/Trawl challenge timeout in seconds                 | `120`                 |
-| YTP_FLARESOLVERR_CLIENT_TIMEOUT | HTTP client timeout (seconds) when calling FlareSolverr/Trawl       | `120`                 |
-| YTP_FLARESOLVERR_CACHE_TTL      | The cache TTL (in seconds) for FlareSolverr/Trawl solutions         | `600`                 |
-| YTP_BASE_PATH                   | Set this if you are serving YTPTube from sub-folder                 | `/`                   |
-| YTP_PREVENT_LIVE_PREMIERE       | Prevents the initial YouTube premiere stream from being downloaded  | `true`                |
-| YTP_QUEUE_DISPLAY_LIMIT         | Max queued downloads returned to the UI. `0` = unlimited            | `100`                 |
-| YTP_LIVE_PREMIERE_BUFFER        | buffer time in minutes to add to video duration                     | `5`                   |
-| YTP_TASKS_HANDLER_TIMER         | The cron expression for the tasks handler timer                     | `15 */1 * * *`        |
-| YTP_TEMP_DISABLED               | Disable temp files handling.                                        | `false`               |
-| YTP_RETRY                       | Number of additional attempts for retryable download failures.      | `0`                   |
-| YTP_RETRY_FRESH                 | Use a fresh download on the final retry attempt.                    | `false`               |
-| YTP_SIMPLE_MODE                 | Switch default interface to Simple mode.                            | `false`               |
-| YTP_STATIC_UI_PATH              | Path to custom static UI files.                                     | `(not_set)`           |
-| YTP_AUTO_CLEAR_HISTORY_DAYS     | Number of days after which completed download history is cleared.   | `0`                   |
-| YTP_DEFAULT_PAGINATION          | The default number of items per page for history.                   | `50`                  |
-| YTP_TASK_HANDLER_RANDOM_DELAY   | The maximum random delay in seconds before starting a task handler. | `60`                  |
-| YTP_IGNORE_ARCHIVED_ITEMS       | Don't report archived items in the download history.                | `false`               |
-| YTP_CHECK_FOR_UPDATES           | Whether to check for application updates.                           | `true`                |
-| YTP_EXTRACT_INFO_CONCURRENCY    | The number of concurrent extract info operations.                   | `4`                   |
-| YTP_THUMB_CONCURRENCY           | The number of concurrent ffmpeg thumbnail generations allowed.      | `2`                   |
-| YTP_THUMB_GENERATE              | Enable ffmpeg thumbnail generation when no local thumbnail exists.  | `true`                |
-| YTP_THUMB_SIDECAR               | Save generated thumbnails next to media instead of temp cache.      | `false`               |
-
-> [!NOTE]
->
-> `YTP_SIMPLE_MODE=true` only applies when the browser has no saved layout choice yet. Users can still choose a layout in 
-> WebUI Settings. `/?simple=1` forces and saves Simple for that browser.
-> 
-> `YTP_AUTO_CLEAR_HISTORY_DAYS`  `0` days means no automatic clearing of the download history. lowest value that will 
-> trigger the clearing is `1` day. This setting will **NOT** delete the downloaded files, it will only clear the 
-> history from the database.
->
-> `YTP_EXTRACT_INFO_KEEP_ALIVE=true` keeps yt-dlp metadata extraction worker processes alive between requests. This
-> can make playlist extraction faster, but uses more idle memory. Leave it `false` to reduce idle resource usage.
+| Environment Variable            | Description                                                            | Default               |
+| ------------------------------- | ---------------------------------------------------------------------- | --------------------- |
+| TZ                              | The timezone to use for the application                                | `(not_set)`           |
+| YTP_OUTPUT_TEMPLATE             | The template for the filenames of the downloaded videos                | `%(title)s.%(ext)s`   |
+| YTP_FILENAME_TRIM               | Remove overlong filename content from `start`, `middle`, or `end`      | `(empty)`             |
+| YTP_FILENAME_TRIM_REGEXES       | JSON array of regexes matching filename content that must be kept      | `[]`                  |
+| YTP_DEFAULT_PRESET              | The default preset to use for the download                             | `default`             |
+| YTP_INSTANCE_TITLE              | The title of the instance                                              | `(not_set)`           |
+| YTP_FILE_LOGGING                | Whether to log to file                                                 | `true`                |
+| YTP_DOWNLOAD_PATH               | Path to where the downloads will be saved                              | `/downloads`          |
+| YTP_MAX_WORKERS                 | The maximum number of workers to use for downloading                   | `20`                  |
+| YTP_MAX_WORKERS_PER_EXTRACTOR   | The maximum number of concurrent downloads per extractor               | `2`                   |
+| YTP_MONITOR_ENABLED             | Enable app resource monitoring                                         | `false`               |
+| YTP_MONITOR_INTERVAL            | Sampling interval in seconds for resource monitoring                   | `30`                  |
+| YTP_MONITOR_RETENTION_HOURS     | How many hours to retain raw monitor samples in the stats database     | `24`                  |
+| YTP_DISABLE_AUTH                | Disable application authentication                                     | `false`               |
+| YTP_AUTH_SESSION_DAYS           | Number of days before browser sessions expire (minimum `1`)            | `30`                  |
+| YTP_CORS_ORIGINS                | Comma-separated exact origins, or `*` for non-cookie clients           | `*`                   |
+| YTP_TRUSTED_PROXIES             | Comma-separated proxy IP addresses and/or CIDRs trusted for XFF        | `(empty)`             |
+| YTP_CONSOLE_ENABLED             | Whether to enable the console                                          | `false`               |
+| YTP_REMOVE_FILES                | Remove the actual file when clicking the remove button                 | `false`               |
+| YTP_CONFIG_PATH                 | Path to where the config files will be stored.                         | `/config`             |
+| YTP_TEMP_PATH                   | Path to where tmp files are stored.                                    | `/tmp`                |
+| YTP_TEMP_MAX_AGE                | Days to keep temp files for downloads no longer in Queue or History.   | `0`                   |
+| YTP_HOST                        | Which IP address to bind to                                            | `0.0.0.0`             |
+| YTP_PORT                        | Which port to bind to                                                  | `8081`                |
+| YTP_MAX_REQUEST_SIZE            | Maximum HTTP request body size in MiB. Minimum is `1`                  | `5`                   |
+| YTP_LOG_LEVEL                   | Log level                                                              | `info`                |
+| YTP_STREAMER_VCODEC             | The video encoding codec, default to GPU and fallback to software      | `""`                  |
+| YTP_STREAMER_ACODEC             | The audio codec to use for in-browser streaming                        | `aac`                 |
+| YTP_VAAPI_DEVICE                | The VAAPI device to use for hardware acceleration.                     | `/dev/dri/renderD128` |
+| YTP_ACCESS_LOG                  | Whether to log access to the web server                                | `true`                |
+| YTP_DEBUG                       | Whether to turn on debug mode                                          | `false`               |
+| YTP_DEBUGPY_PORT                | The port to use for the debugpy debugger                               | `5678`                |
+| YTP_DEBUGPY_HOST                | The host to use for the debugpy debugger                               | `0.0.0.0`             |
+| YTP_EXTRACT_INFO_TIMEOUT        | The timeout for extracting video information                           | `70`                  |
+| YTP_EXTRACT_INFO_KEEP_ALIVE     | Reuse workers to load playlists faster. Uses more memory when idle.    | `false`               |
+| YTP_PIP_PACKAGES                | A space separated list of pip packages to install                      | `(not_set)`           |
+| YTP_PIP_IGNORE_UPDATES          | Do not update the custom pip packages                                  | `false`               |
+| YTP_PYTHON_PATH                 | Extra python library directory                                         | `(not_set)`           |
+| YTP_PICTURES_BACKENDS           | A comma separated list of picture URLs to use                          | `(default)`           |
+| YTP_BROWSER_CONTROL_ENABLED     | Whether to enable the file browser actions                             | `false`               |
+| YTP_BGUTIL_ENABLED              | Whether to run the bundled PO-token provider                           | `true`                |
+| YTP_YTDLP_AUTO_UPDATE           | Whether to enable the auto update for yt-dlp                           | `true`                |
+| YTP_YTDLP_DEBUG                 | Whether to turn debug logging for the internal `yt-dlp` package        | `false`               |
+| YTP_YTDLP_VERSION               | The version of yt-dlp to use. Defaults to latest version               | `(not_set)`           |
+| YTP_BROWSER_URL                 | Remote browser endpoint for the browser extractor                      | `(not_set)`           |
+| YTP_FLARESOLVERR_URL            | FlareSolverr or Trawl endpoint URL.                                    | `(not_set)`           |
+| YTP_FLARESOLVERR_MAX_TIMEOUT    | Max FlareSolverr/Trawl challenge timeout in seconds                    | `120`                 |
+| YTP_FLARESOLVERR_CLIENT_TIMEOUT | HTTP client timeout (seconds) when calling FlareSolverr/Trawl          | `120`                 |
+| YTP_FLARESOLVERR_CACHE_TTL      | The cache TTL (in seconds) for FlareSolverr/Trawl solutions            | `600`                 |
+| YTP_BASE_PATH                   | Set this if you are serving YTPTube from sub-folder                    | `/`                   |
+| YTP_PREVENT_LIVE_PREMIERE       | Prevents the initial YouTube premiere stream from being downloaded     | `true`                |
+| YTP_QUEUE_DISPLAY_LIMIT         | Max queued downloads returned to the UI. `0` = unlimited               | `100`                 |
+| YTP_LIVE_PREMIERE_BUFFER        | buffer time in minutes to add to video duration                        | `5`                   |
+| YTP_TASKS_HANDLER_TIMER         | The cron expression for the tasks handler timer                        | `15 */1 * * *`        |
+| YTP_TEMP_DISABLED               | Disable temp files handling.                                           | `false`               |
+| YTP_RETRY                       | Number of additional attempts for retryable download failures.         | `0`                   |
+| YTP_RETRY_FRESH                 | Use a fresh download on the final retry attempt.                       | `false`               |
+| YTP_SIMPLE_MODE                 | Use simple mode by default. Use WebUI Settings or `/?simple=1` change. | `false`               |
+| YTP_STATIC_UI_PATH              | Path to custom static UI files.                                        | `(not_set)`           |
+| YTP_AUTO_CLEAR_HISTORY_DAYS     | Days to keep completed entries. `0` disables cleanup.                  | `0`                   |
+| YTP_DEFAULT_PAGINATION          | The default number of items per page for history.                      | `50`                  |
+| YTP_TASK_HANDLER_RANDOM_DELAY   | The maximum random delay in seconds before starting a task handler.    | `60`                  |
+| YTP_IGNORE_ARCHIVED_ITEMS       | Don't report archived items in the download history.                   | `false`               |
+| YTP_CHECK_FOR_UPDATES           | Whether to check for application updates.                              | `true`                |
+| YTP_EXTRACT_INFO_CONCURRENCY    | The number of concurrent extract info operations.                      | `4`                   |
+| YTP_THUMB_CONCURRENCY           | The number of concurrent ffmpeg thumbnail generations allowed.         | `2`                   |
+| YTP_THUMB_GENERATE              | Enable ffmpeg thumbnail generation when no local thumbnail exists.     | `true`                |
+| YTP_THUMB_SIDECAR               | Save generated thumbnails next to media instead of temp cache.         | `false`               |
 </details>
+
+### Temporary folders
+
+Cancelling a download keeps partial files for retries.
+
+`YTP_TEMP_MAX_AGE` controls when YTPTube deletes temporary files:
+
+* `0` (default): Delete temporary files when a download finishes or you remove it from History. Ignore file age.
+* `-1`: Keep temporary files even after a download finishes or you remove it from History.
+* `1` or more: Same as with `0` with but also enable automatic cleanup of temporary files that are older than the 
+  specified number of days, and no longer in Queue or History.
 
 ## How do I limit concurrent downloads?
 

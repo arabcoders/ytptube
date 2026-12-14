@@ -452,7 +452,7 @@ class TestDownloadHooks:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 0
 
@@ -525,7 +525,7 @@ class TestDownloadStale:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 0
 
@@ -712,7 +712,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -779,7 +779,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
             download_path = "/downloads"
@@ -868,7 +868,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -928,7 +928,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 0
 
@@ -1000,7 +1000,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -1137,8 +1137,8 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
-            temp_disabled = True
+            temp_max_age = 0
+            temp_disabled = False
             download_info_expires = 3600
 
             @staticmethod
@@ -1242,7 +1242,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -1323,7 +1323,7 @@ class TestDownloadSpawnPickling:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
