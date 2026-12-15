@@ -240,8 +240,8 @@ class Config(metaclass=Singleton):
     simple_mode: bool = False
     """Enable simple mode."""
 
-    temp_keep: bool = False
-    """Keep temporary files after the download is complete."""
+    temp_max_age: int = 0
+    """Orphan retention in days. Zero disables pruning, and negative values keep all temporary folders."""
 
     temp_disabled: bool = False
     """Disable the temporary files feature."""
@@ -502,6 +502,7 @@ class Config(metaclass=Singleton):
         "download_info_expires",
         "retry",
         "auto_clear_history_days",
+        "temp_max_age",
         "default_pagination",
         "queue_display_limit",
         "extract_info_concurrency",
@@ -519,7 +520,6 @@ class Config(metaclass=Singleton):
         "keep_archive",
         "ytdlp_debug",
         "debug",
-        "temp_keep",
         "access_log",
         "no_browser",
         "remove_files",

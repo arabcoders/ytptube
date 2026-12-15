@@ -379,6 +379,7 @@ def extract_info_sync(
     id_dict: dict[str, str | None] = get_archive_id(url=url)
     archive_id: str | None = f".{id_dict['id']}" if id_dict.get("id") else None
     logger_name: str = f"yt-dlp{archive_id or '.extract_info'}"
+    ytdlp: YTDLP | None = None
 
     try:
         if not no_log:
@@ -452,6 +453,10 @@ def extract_info_sync(
         return (result, captured_logs)
     finally:
         logging.Logger.manager.loggerDict.pop(logger_name, None)
+        if ytdlp is not None:
+            # yt-dlp's close() would otherwise rewrite the shared cookie file.
+            ytdlp.params.pop("cookiefile", None)
+            ytdlp.close()
 
 
 async def fetch_info(

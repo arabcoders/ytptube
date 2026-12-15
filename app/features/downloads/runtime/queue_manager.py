@@ -20,7 +20,7 @@ from app.library.Utils import calc_download_path
 
 from .core import Download
 from .item_adder import add as add_impl
-from .monitors import check_for_stale, check_live, check_retries, cleanup_thumbnails, delete_old_history
+from .monitors import check_for_stale, check_live, check_retries, cleanup_temp, cleanup_thumbnails, delete_old_history
 from .pool_manager import PoolManager
 from .utils import handle_task_exception
 
@@ -100,6 +100,14 @@ class DownloadQueue(metaclass=Singleton):
             f"Using '{self.config.max_workers}' workers for downloading and '{self.config.max_workers_per_extractor}' per extractor."
         )
         await self.pool.start_pool()
+
+        if self.config.temp_max_age > 0 and not self.config.temp_disabled:
+            await cleanup_temp(self)
+            Scheduler.get_instance().add(
+                timer="30 3 * * *",
+                func=functools.partial(cleanup_temp, self),
+                id=cleanup_temp.__name__,
+            )
 
     async def start_items(self, ids: list[str]) -> dict[str, str]:
         """
@@ -186,7 +194,6 @@ class DownloadQueue(metaclass=Singleton):
                         template=item.info.template or "",
                         cli=item.info.cli or "",
                         extras={**item.info.extras},
-                        requeued=True,
                         auto_start=item.info.auto_start,
                     )
                 )
@@ -545,14 +552,14 @@ class DownloadQueue(metaclass=Singleton):
 
         return status
 
-    async def clear(self, ids: list[str], remove_file: bool = False) -> dict[str, str]:
+    async def clear(self, ids: list[str], remove_file: bool = False, *, discard_temp: bool = False) -> dict[str, str]:
         """
         Returns:
             dict: The status of the operation.
 
         """
         status: dict[str, str] = {}
-        deleted_ids: list[str] = []
+        deleted: list[tuple[str, Download]] = []
 
         for id in ids:
             try:
@@ -663,7 +670,7 @@ class DownloadQueue(metaclass=Singleton):
                     )
 
             await self.done.delete(id)
-            deleted_ids.append(id)
+            deleted.append((id, item))
 
             _status: str = "Removed" if removed_files > 0 else "Cleared"
             self._notify.emit(
@@ -688,8 +695,10 @@ class DownloadQueue(metaclass=Singleton):
             )
             status[id] = "ok"
 
-        if deleted_ids:
+        if deleted:
             await self.done.flush()
+            if discard_temp:
+                await cleanup_temp(self, deleted)
 
         return status
 
@@ -827,6 +836,8 @@ class DownloadQueue(metaclass=Singleton):
         if deleted_count < 1:
             return {"deleted": 0}
 
+        await cleanup_temp(self, items)
+
         message: list[str] = [f"Cleared {deleted_count} item{'s' if deleted_count != 1 else ''} from history."]
         if removed_files > 0:
             message.append(f"Also removed {removed_files} local file{'s' if removed_files != 1 else ''}.")
@@ -855,7 +866,9 @@ class DownloadQueue(metaclass=Singleton):
         if remove_file:
             return await self.clear_bulk([item_id for item_id, _ in items], remove_file=remove_file)
 
-        deleted_count: int = await self.done.bulk_delete_by_status(status_filter)
+        if deleted_count := await self.done.bulk_delete_by_status(status_filter):
+            await cleanup_temp(self, items)
+
         item_summaries: list[dict[str, str | None]] = [
             {
                 "id": item_id,

@@ -381,7 +381,7 @@
   --ytp-surface-border-solid: var(--ui-border-accented);
   --ytp-floating-bg: color-mix(in oklab, var(--ui-bg-elevated) 80%, transparent);
   --ytp-floating-shadow: 0 1rem 2rem rgb(15 23 42 / 0.1);
-  --kodama-headphones: var(--theme-mascot-headphones, var(--color-indigo-500));
+  --kodama-headphones: var(--theme-mascot-headphones, var(--ui-primary));
   --kodama-glow: var(--theme-mascot-glow, var(--ui-warning, #f3be62));
 }
 

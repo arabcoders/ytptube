@@ -159,7 +159,7 @@ class TestScheduledRetry:
         retry = queue.add.await_args.kwargs["item"]
         assert retry.extras["retry_attempt"] == 1
         assert retry.cli == "--format best"
-        assert retry.requeued is True
+        assert retry.requeued is False
 
     @pytest.mark.parametrize(
         ("extractor", "warnings", "error", "retry"),
@@ -287,7 +287,7 @@ class TestRetry:
         queue.done.bulk_delete.assert_awaited_once_with([info._id])
         retry = queue.add.await_args.args[0]
         assert retry.url == info.url
-        assert retry.requeued is True
+        assert retry.requeued is False
         events = queue._notify.emit.call_args_list
         assert events[0].args[0] == Events.LOG_INFO
         assert events[0].kwargs["data"]["items"][0]["title"] == info.title
@@ -330,6 +330,7 @@ class TestRetry:
 
         monkeypatch.setattr(item_adder, "fetch_info", fetch)
         monkeypatch.setattr(item_adder.Presets, "get_instance", lambda: Mock(get=Mock(return_value=None)))
+        monkeypatch.setattr(item_adder.Conditions, "match", AsyncMock(return_value=None))
         monkeypatch.setattr(Item, "get_ytdlp_opts", lambda _: Mock(get_all=Mock(return_value={})))
         monkeypatch.setattr(Item, "get_archive_id", lambda _: None)
         monkeypatch.setattr(Item, "get_extractor", lambda _: None)
@@ -452,7 +453,7 @@ class TestDownloadHooks:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 0
 
@@ -525,7 +526,7 @@ class TestDownloadStale:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 0
 
@@ -712,7 +713,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -779,7 +780,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
             download_path = "/downloads"
@@ -868,7 +869,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -928,7 +929,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 0
 
@@ -1000,7 +1001,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -1137,8 +1138,8 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
-            temp_disabled = True
+            temp_max_age = 0
+            temp_disabled = False
             download_info_expires = 3600
 
             @staticmethod
@@ -1242,7 +1243,7 @@ class TestDownloadFlow:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 
@@ -1323,7 +1324,7 @@ class TestDownloadSpawnPickling:
             debug = False
             ytdlp_debug = False
             max_workers = 1
-            temp_keep = False
+            temp_max_age = 0
             temp_disabled = True
             download_info_expires = 3600
 

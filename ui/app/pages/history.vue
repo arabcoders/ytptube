@@ -418,7 +418,7 @@
                     variant="outline"
                     size="sm"
                     icon="i-lucide-rotate-cw"
-                    @click="() => retryItem(item, false)"
+                    @click="retryItem(item)"
                   >
                     {{ t('common.retry') }}
                   </UButton>
@@ -640,7 +640,6 @@ import type { ToolboxJob } from '~/types/toolbox';
 const { locale, t } = useI18n();
 
 const config = useYtpConfig();
-const stateStore = useQueueState();
 const socketStore = useAppSocket();
 const toast = useNotification();
 const box = useConfirm();
@@ -770,12 +769,18 @@ const addNewDownload = async (): Promise<void> => {
   await navigateTo('/');
 };
 
-const toNewDownload = async (item: item_request | Partial<StoreItem>): Promise<void> => {
-  if (!item) {
-    return;
-  }
-
-  downloadFormHandoff.set(item as item_request);
+const toNewDownload = async (item: StoreItem): Promise<void> => {
+  downloadFormHandoff.set({
+    url: item.url,
+    preset: item.preset,
+    folder: item.folder,
+    cookies: item.cookies,
+    template: item.template,
+    cli: item.cli,
+    extras: toRaw(item.extras ?? {}),
+    auto_start: item.auto_start,
+  });
+  toast.info(t('common.itemAddedToForm'));
   await navigateTo('/');
 };
 
@@ -966,7 +971,7 @@ const itemActionGroups = (item: StoreItem): DropdownMenuItem[][] => {
       mediaActions.push({
         label: t('common.retryDownload'),
         icon: 'i-lucide-rotate-cw',
-        onSelect: () => void retryItem(item, true),
+        onSelect: () => void retryItem(item),
       });
     }
 
@@ -995,7 +1000,7 @@ const itemActionGroups = (item: StoreItem): DropdownMenuItem[][] => {
     {
       label: t('common.addToDownloadForm'),
       icon: 'i-lucide-copy',
-      onSelect: () => void retryItem(item, true),
+      onSelect: () => void toNewDownload(item),
     },
   ]);
 
@@ -1274,43 +1279,9 @@ const removeItem = async (item: StoreItem): Promise<void> => {
   await reload({ order: 'DESC', perPage: config.app.default_pagination });
 };
 
-const retryItem = async (
-  item: StoreItem,
-  re_add: boolean = false,
-  remove_file: boolean = false,
-): Promise<void> => {
-  if (!re_add) {
-    await retry({ ids: [item._id] });
-    await reload({ order: 'DESC', perPage: config.app.default_pagination });
-    return;
-  }
-
-  const item_req: item_request = {
-    url: item.url,
-    preset: item.preset,
-    folder: item.folder,
-    cookies: item.cookies,
-    template: item.template,
-    cli: item?.cli,
-    extras: toRaw(item?.extras || {}) ?? {},
-    auto_start: item.auto_start,
-  };
-
-  await remove({ ids: [item._id], removeFile: remove_file });
-
-  if (selectedElms.value.includes(item._id || '')) {
-    selectedElms.value = selectedElms.value.filter((entry) => entry !== item._id);
-  }
-
+const retryItem = async (item: StoreItem): Promise<void> => {
+  await retry({ ids: [item._id] });
   await reload({ order: 'DESC', perPage: config.app.default_pagination });
-
-  if (true === re_add) {
-    toast.info(t('common.itemAddedToForm'));
-    await toNewDownload(item_req);
-    return;
-  }
-
-  await stateStore.addDownload(item_req);
 };
 
 const downloadSelected = async (): Promise<void> => {
@@ -1407,19 +1378,16 @@ const removeFromArchive = async (
     return;
   }
 
-  let file_delete = config.app.remove_files;
-
-  if (opts?.dont_remove_file) {
-    file_delete = false;
+  if (opts?.remove_history) {
+    await remove({
+      ids: [item._id],
+      removeFile: config.app.remove_files && !opts.dont_remove_file,
+    });
   }
 
   if (opts?.re_add) {
-    await retryItem(item, true, file_delete);
+    await toNewDownload(item);
     return;
-  }
-
-  if (opts?.remove_history) {
-    await remove({ ids: [item._id], removeFile: file_delete });
   }
 
   await reload({ order: 'DESC', perPage: config.app.default_pagination });

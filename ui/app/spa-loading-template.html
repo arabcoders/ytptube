@@ -8,7 +8,7 @@
     --shadow: rgb(2 6 23 / 0.45);
     --text: var(--theme-foreground, #e7eef9);
     --muted: var(--theme-text-muted, #9fb0c7);
-    --accent: var(--theme-action, #f87171);
+    --accent: var(--theme-action, var(--ui-primary, #7c86ff));
     --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
     position: fixed;
     inset: 0;
@@ -38,7 +38,7 @@
     --shadow: rgb(15 23 42 / 0.14);
     --text: var(--theme-foreground, #0f172a);
     --muted: var(--theme-text-muted, #5b6b80);
-    --accent: var(--theme-action, #dc2626);
+    --accent: var(--theme-action, var(--ui-primary, #615fff));
   }
 
   #ytptube-spa-loading::before {

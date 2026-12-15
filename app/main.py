@@ -183,7 +183,7 @@ class Main:
                 extra={"download_path": self._config.download_path},
             )
 
-            if self._config.temp_keep:
+            if self._config.temp_max_age < 0:
                 LOG.warning("Keep temp files option is enabled.")
 
             if self._config.is_native:

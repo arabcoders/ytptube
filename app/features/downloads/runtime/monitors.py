@@ -1,5 +1,7 @@
 """Queue monitoring functions."""
 
+import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,9 +12,12 @@ from app.library.Events import Events
 from app.library.logging import get_logger
 from app.library.Utils import dt_delta, str_to_dt
 
-if TYPE_CHECKING:
-    from app.library.config import RetryRule
+from .temp_manager import discard_temp, read_marker, temp_name
 
+if TYPE_CHECKING:
+    from app.library.config import Config, RetryRule
+
+    from .core import Download
     from .queue_manager import DownloadQueue
 
 LOG = get_logger()
@@ -248,6 +253,17 @@ async def check_live(queue: "DownloadQueue") -> None:
             )
 
 
+def retry_cli(item: Item | ItemDTO, config: "Config") -> str:
+    attempt = item.extras.get("retry_attempt")
+    if not attempt or not config.retry_fresh or attempt != config.retry:
+        return item.cli
+
+    if item.get_ytdlp_opts().get_all().get("continuedl") is False:
+        return item.cli
+
+    return f"{item.cli}\n--no-continue".strip()
+
+
 async def check_retries(queue: "DownloadQueue") -> None:
     """Requeue failed non-live downloads up to the configured retry limit."""
     retry_limit: int = queue.config.retry
@@ -273,17 +289,9 @@ async def check_retries(queue: "DownloadQueue") -> None:
                 continue
 
         retry_attempt += 1
-        cli = item.info.cli
-        ytdlp_opts = item.info.get_ytdlp_opts().get_all()
-        fresh = (
-            queue.config.retry_fresh
-            and retry_attempt == retry_limit
-            and ytdlp_opts.get("continuedl", True) is not False
-        )
-        if fresh:
-            cli: str = f"{cli}\n--no-continue".strip()
-
         item.info.extras["retry_attempt"] = retry_attempt
+        cli = retry_cli(item.info, queue.config)
+        fresh = cli != item.info.cli
         LOG.info(
             "Retrying failed download '%s' (%d/%d)%s.",
             item.info.title,
@@ -315,7 +323,6 @@ async def check_retries(queue: "DownloadQueue") -> None:
                     template=item.info.template or "",
                     cli=cli,
                     extras=item.info.extras.copy(),
-                    requeued=True,
                 )
             )
             if "ok" != result.get("status"):
@@ -422,6 +429,36 @@ async def delete_old_history(queue: "DownloadQueue") -> None:
             titles[0],
             extra={"deleted_count": len(titles), "titles": titles},
         )
+
+
+async def cleanup_temp(queue: "DownloadQueue", items: list[tuple[str, "Download"]] | None = None) -> None:
+    config = queue.config
+    if config.temp_disabled or config.temp_max_age < 0 or not config.temp_path:
+        return
+
+    root = Path(config.temp_path)
+    cutoff = None
+    if items is not None:
+        targets = [(root / temp_name(item.info), key) for key, item in items]
+    else:
+        if config.temp_max_age == 0 or not root.is_dir():
+            return
+        cutoff = time.time() - config.temp_max_age * 86400
+        targets = []
+        for path in root.glob("*"):
+            if marker := read_marker(path):
+                targets.append((path, marker["download_id"]))
+
+    if not targets:
+        return
+
+    busy = {temp_name(item.info) for _, item in queue.queue.items()}
+    busy.update(temp_name(item.info) for item in queue.pool.get_active_downloads().values())
+    for path, owner in targets:
+        if path.name in busy or (items is None and await queue.done.exists(key=owner)):
+            continue
+        if owner not in queue.queue:
+            await asyncio.to_thread(discard_temp, path, owner, cutoff)
 
 
 async def cleanup_thumbnails(queue: "DownloadQueue") -> None:
