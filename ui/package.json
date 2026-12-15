@@ -27,7 +27,7 @@
     "@nuxt/eslint": "^1.17.0",
     "@nuxt/eslint-config": "^1.17.0",
     "@nuxt/icon": "^2.6.5",
-    "@nuxt/ui": "^4.13.1",
+    "@nuxt/ui": "^4.13.2",
     "@nuxtjs/i18n": "^10.8.0",
     "@vueuse/core": "^14.4.0",
     "@vueuse/nuxt": "^14.4.0",
@@ -43,7 +43,7 @@
     "nuxt": "^4.7.1",
     "tailwindcss": "^4.3.5",
     "vue": "^3.5.47",
-    "vue-router": "^5.6.1"
+    "vue-router": "^5.7.1"
   },
   "trustedDependencies": [
     "esbuild",
@@ -54,7 +54,7 @@
     "@types/node": "26.1.2",
     "@types/jsdom": "^28.0.3",
     "@typescript-eslint/parser": "^8.75.0",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "jsdom": "^30.1.3",
     "oxfmt": "^0.62.0",
     "typescript": "^6.0.3",
