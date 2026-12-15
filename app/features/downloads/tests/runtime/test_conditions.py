@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -6,9 +7,12 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from app.features.conditions.service import Conditions
-from app.features.downloads.items import Item
+from app.features.downloads.items import Item, ItemDTO
+from app.features.downloads.runtime.core import Download
 from app.features.downloads.runtime.item_adder import add
+from app.features.downloads.runtime.monitors import check_retries
 from app.features.downloads.runtime.playlist_processor import process_playlist
+from app.features.downloads.runtime.queue_manager import DownloadQueue
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +104,70 @@ async def test_extract_condition_proxy(tmp_path: Path, url_conditions: Condition
         call.kwargs["config"].get("geo_verification_proxy") == (None if ignored else "http://proxy.example:3128")
         for call in fetch.await_args_list
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("automatic", "ignored"),
+    [(True, []), (False, []), (True, ["Shorts"])],
+    ids=["automatic", "history", "fresh-with-proxy"],
+)
+async def test_retry_conditions(
+    tmp_path: Path, url_conditions: Conditions, *, automatic: bool, ignored: list[str]
+) -> None:
+    _, shorts = await url_conditions.get_all()
+    shorts.name = "Shorts"
+    shorts.filter = "duration & duration <= 120"
+    shorts.extras = {"ignore_download": True}
+    info = ItemDTO(
+        id="video",
+        title="Video",
+        url="https://example.com/video",
+        folder="",
+        status="error",
+        error="HTTP Error 403",
+        extras={"ignore_conditions": ignored},
+    )
+    items = [(info._id, Download(info=info))]
+    queue = Mock(
+        config=Mock(temp_path=str(tmp_path), retry=1, retry_fresh=True, retry_errors={}, ytdlp_debug=False),
+        is_paused=Mock(return_value=False),
+        clear=AsyncMock(),
+        get_item=AsyncMock(return_value=(None, None)),
+        done=Mock(get_many_by_status=AsyncMock(return_value=items), put=AsyncMock()),
+    )
+    queue._retry_limit = asyncio.Semaphore(1)
+    queue.add = DownloadQueue.add.__get__(queue)
+    entry = {"id": info.id, "title": info.title, "extractor": "example", "duration": 26}
+
+    with (
+        patch(
+            "app.features.downloads.runtime.item_adder.Presets.get_instance",
+            return_value=Mock(get=Mock(return_value=None)),
+        ),
+        patch("app.features.downloads.runtime.item_adder.fetch_info", new=AsyncMock(return_value=(entry, []))),
+        patch(
+            "app.features.downloads.runtime.item_adder.add_item", new=AsyncMock(return_value={"status": "ok"})
+        ) as enqueue,
+    ):
+        async with asyncio.timeout(5):
+            if automatic:
+                await check_retries(queue)
+            else:
+                await DownloadQueue._finish_retry(queue, items)
+
+    if ignored:
+        enqueue.assert_awaited_once()
+        params = enqueue.await_args_list[0].kwargs["yt_params"]
+        assert params["geo_verification_proxy"] == "http://proxy.example:3128"
+        assert params["continuedl"] is False
+    else:
+        enqueue.assert_not_awaited()
+        queue.done.put.assert_awaited_once()
+        skipped = queue.done.put.await_args.args[0].info
+        assert skipped.status == "skip"
+        assert skipped.extras["duration"] == 26
+        assert "Shorts" in skipped.msg
 
 
 class TestConditionIgnoreMatching:

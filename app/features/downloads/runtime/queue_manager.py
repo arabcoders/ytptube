@@ -194,7 +194,6 @@ class DownloadQueue(metaclass=Singleton):
                         template=item.info.template or "",
                         cli=item.info.cli or "",
                         extras={**item.info.extras},
-                        requeued=True,
                         auto_start=item.info.auto_start,
                     )
                 )

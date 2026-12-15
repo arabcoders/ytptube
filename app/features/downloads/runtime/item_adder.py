@@ -20,6 +20,7 @@ from app.library.logging import get_logger
 from app.library.Utils import create_cookies_file, merge_dict
 
 from .core import Download
+from .monitors import retry_cli
 from .playlist_processor import process_playlist
 from .video_processor import LIGHT_EXTRACT_KEY, add_video
 
@@ -502,7 +503,9 @@ async def add(
             if isinstance(condition_cookies, str) and condition_cookies.strip():
                 item = item.new_with(cookies=condition_cookies)
 
-            return await add(queue=queue, item=item.new_with(requeued=True, cli=condition.cli), already=already)
+            item = item.new_with(requeued=True, cli=condition.cli)
+            item.cli = retry_cli(item, queue.config)
+            return await add(queue=queue, item=item, already=already)
 
         _status, _msg = ytdlp_reject(entry=entry, yt_params=yt_conf)
         if not _status:

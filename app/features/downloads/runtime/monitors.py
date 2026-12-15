@@ -15,7 +15,7 @@ from app.library.Utils import dt_delta, str_to_dt
 from .temp_manager import discard_temp, read_marker, temp_name
 
 if TYPE_CHECKING:
-    from app.library.config import RetryRule
+    from app.library.config import Config, RetryRule
 
     from .core import Download
     from .queue_manager import DownloadQueue
@@ -253,6 +253,17 @@ async def check_live(queue: "DownloadQueue") -> None:
             )
 
 
+def retry_cli(item: Item | ItemDTO, config: "Config") -> str:
+    attempt = item.extras.get("retry_attempt")
+    if not attempt or not config.retry_fresh or attempt != config.retry:
+        return item.cli
+
+    if item.get_ytdlp_opts().get_all().get("continuedl") is False:
+        return item.cli
+
+    return f"{item.cli}\n--no-continue".strip()
+
+
 async def check_retries(queue: "DownloadQueue") -> None:
     """Requeue failed non-live downloads up to the configured retry limit."""
     retry_limit: int = queue.config.retry
@@ -278,17 +289,9 @@ async def check_retries(queue: "DownloadQueue") -> None:
                 continue
 
         retry_attempt += 1
-        cli = item.info.cli
-        ytdlp_opts = item.info.get_ytdlp_opts().get_all()
-        fresh = (
-            queue.config.retry_fresh
-            and retry_attempt == retry_limit
-            and ytdlp_opts.get("continuedl", True) is not False
-        )
-        if fresh:
-            cli: str = f"{cli}\n--no-continue".strip()
-
         item.info.extras["retry_attempt"] = retry_attempt
+        cli = retry_cli(item.info, queue.config)
+        fresh = cli != item.info.cli
         LOG.info(
             "Retrying failed download '%s' (%d/%d)%s.",
             item.info.title,
@@ -320,7 +323,6 @@ async def check_retries(queue: "DownloadQueue") -> None:
                     template=item.info.template or "",
                     cli=cli,
                     extras=item.info.extras.copy(),
-                    requeued=True,
                 )
             )
             if "ok" != result.get("status"):
