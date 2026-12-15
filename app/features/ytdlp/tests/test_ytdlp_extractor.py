@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import pickle
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,6 +20,7 @@ from app.features.ytdlp.extractor import (
     fetch_info,
 )
 from app.features.ytdlp.utils import LogWrapper
+from app.features.ytdlp.ytdlp import YTDLP
 
 
 class TestProcessPoolConfiguration:
@@ -113,6 +115,26 @@ class TestExtractInfo:
         assert isinstance(result, dict), "Result should be a dictionary"
         assert isinstance(logs, list), "Logs should be a list"
         mock_ytdlp.extract_info.assert_called_once()
+        mock_ytdlp.close.assert_called_once_with()
+
+    def test_cleanup_on_error(self, tmp_path: Path) -> None:
+        cookies = tmp_path / "cookies.txt"
+        original = "# Netscape HTTP Cookie File\n# Shared cookies\n"
+        cookies.write_text(original, encoding="utf-8")
+        config = {"cookiefile": str(cookies)}
+        ytdlp = YTDLP(params=config, auto_init=False)
+        closed = MagicMock()
+        ytdlp.add_close_hook(closed)
+
+        with (
+            patch("app.features.ytdlp.extractor.YTDLP", return_value=ytdlp),
+            patch.object(ytdlp, "extract_info", side_effect=RuntimeError("extraction failed")),
+            pytest.raises(RuntimeError, match="extraction failed"),
+        ):
+            extract_info_sync(config, "https://example.com/video")
+
+        closed.assert_called_once_with()
+        assert cookies.read_text(encoding="utf-8") == original
 
     @patch("app.features.ytdlp.extractor.YTDLP")
     def test_generic_engine_forced(self, mock_ytdlp_class):
