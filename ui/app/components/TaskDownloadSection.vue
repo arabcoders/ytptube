@@ -218,8 +218,8 @@
               <button
                 v-if="item.error || item.msg"
                 type="button"
-                class="block w-full text-start text-sm text-error"
-                @click="toggleExpand(item._id, 'message')"
+                class="block w-full cursor-text select-text text-start text-sm text-error"
+                @click="toggleExpand(item._id, 'message', $event)"
               >
                 <span :class="expandClass(item._id, 'message')">{{ item.error || item.msg }}</span>
               </button>
