@@ -6,7 +6,7 @@ from pathlib import Path
 import platformdirs
 import pytest
 
-from app.library.config import Config
+from app.library.config import Config, RetryRule
 from app.tests.helpers import set_test_env
 
 
@@ -159,14 +159,15 @@ trusted_proxies = ['10.0.0.0/24']
     assert str(config.external_auth.remote_user.trusted_proxies[0]) == "10.0.0.0/24"
 
 
-def test_retry_errors_config(config_env: Path) -> None:
+def test_retry_errors_config(config_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("YTP_RETRY_DELAY", "60")
     (config_env / "config.toml").write_text(
         """[auth]
 external_user = 'owner'
 [downloads.retry_errors]
 global = ['Connection reset by peer', { regex = 'HTTP Error 50[234]\\b' }]
 YouTube = ['Sign in to confirm you’re not a bot']
-youtube = ['Another retryable error']
+youtube = [{ contains = 'Another retryable error', delay = 1800 }, { regex = 'temporary', delay = [0, 900, 7200] }]
 """,
         encoding="utf-8",
     )
@@ -174,10 +175,34 @@ youtube = ['Another retryable error']
     config = Config.get_instance()
 
     assert config.external_auth.external_user == "owner"
+    assert config.retry_delay == 60
     assert config.retry_errors == {
-        "global": ("Connection reset by peer", re.compile(r"HTTP Error 50[234]\b", re.IGNORECASE)),
-        "youtube": ("Sign in to confirm you’re not a bot", "Another retryable error"),
+        "global": (
+            RetryRule(pattern="Connection reset by peer"),
+            RetryRule(pattern=re.compile(r"HTTP Error 50[234]\b", re.IGNORECASE)),
+        ),
+        "youtube": (
+            RetryRule(pattern="Sign in to confirm you’re not a bot"),
+            RetryRule(pattern="Another retryable error", delays=(1800,)),
+            RetryRule(pattern=re.compile("temporary", re.IGNORECASE), delays=(0, 900, 7200)),
+        ),
     }
+
+
+def test_negative_delay(config_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("YTP_RETRY_DELAY", "-1")
+    with pytest.raises(ValueError, match="retry_delay"):
+        Config.get_instance()
+
+
+@pytest.mark.parametrize("delay", ["-1", "true", "1.5", "'60'", "[]", "[0, -1]", "[60, false]"])
+def test_invalid_delay(config_env: Path, delay: str) -> None:
+    (config_env / "config.toml").write_text(
+        f"[downloads.retry_errors]\nyoutube = [{{ contains = 'temporary', delay = {delay} }}]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"downloads\.retry_errors\.youtube\[0\]\.delay"):
+        Config.get_instance()
 
 
 @pytest.mark.parametrize(
@@ -189,6 +214,8 @@ youtube = ['Another retryable error']
         "[downloads.retry_errors]\nyoutube = [403]\n",
         "[downloads.retry_errors]\nyoutube = [{ regex = '  ' }]\n",
         "[downloads.retry_errors]\nyoutube = [{ regex = 403 }]\n",
+        "[downloads.retry_errors]\nyoutube = [{ contains = '  ' }]\n",
+        "[downloads.retry_errors]\nyoutube = [{ contains = 'temporary', regex = '403' }]\n",
         "[downloads.retry_errors]\nyoutube = [{ pattern = 'HTTP Error 50[234]' }]\n",
     ],
 )

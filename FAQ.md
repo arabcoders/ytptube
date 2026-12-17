@@ -73,6 +73,7 @@ additional application settings.
 | YTP_TASKS_HANDLER_TIMER         | The cron expression for the tasks handler timer                        | `15 */1 * * *`        |
 | YTP_TEMP_DISABLED               | Disable temp files handling.                                           | `false`               |
 | YTP_RETRY                       | Number of additional attempts for retryable download failures.         | `0`                   |
+| YTP_RETRY_DELAY                 | Default wait in seconds after a failure. `0` adds no delay.            | `0`                   |
 | YTP_RETRY_FRESH                 | Use a fresh download on the final retry attempt.                       | `false`               |
 | YTP_SIMPLE_MODE                 | Use simple mode by default. Use WebUI Settings or `/?simple=1` change. | `false`               |
 | YTP_STATIC_UI_PATH              | Path to custom static UI files.                                        | `(not_set)`           |
@@ -110,19 +111,35 @@ to using **max concurrent downloads** field in preset add/edit form.
 Set `YTP_RETRY` to the number of automatic retry attempts for failed non-live downloads. The default, `0`,
 turns retries off. YTPTube recognizes HTTP errors `403`, `410`, and `416`, and errors that contain `bytes read`.
 
+Set `YTP_RETRY_DELAY` to the number of seconds to wait after each failure. YTPTube checks for retries once a minute.
+With the default delay of `0`, a failed download can retry at the next check. The wait survives restarts.
+You can retry a download immediately from History.
+
 To add more retry rules, edit `config.toml` in your configuration directory (`/config` in Docker by default).
 Restart YTPTube to load the file.
 
 ```toml
 [downloads.retry_errors]
-global = ["Connection reset by peer", { regex = 'HTTP Error 50[234]\b' }]
-youtube = ["Sign in to confirm you’re not a bot"]
+global = [
+  "Connection reset by peer",
+  { regex = 'HTTP Error 50[234]\b', delay = [60, 300, 900] },
+]
+example = [{ contains = "Service temporarily unavailable", delay = 600 }]
 ```
 
-An extractor is the part of yt-dlp that handles a site. Use its key, such as `youtube`, for site-specific rules.
-YTPTube checks the saved error against the built-in, `global`, and matching extractor lists.
-Any one rule can match. A string matches literal text. Use `{ regex = 'pattern' }` to search for a regular expression.
-Use single quotes around patterns to preserve backslashes. Both types of rule ignore case and cannot be blank.
+Rules under `global` apply to all sites. For site-specific rules, replace `example` with the site's yt-dlp extractor key.
+YTPTube compares the saved error with the built-in rules, the global rules, and the rules for that extractor.
+Use a string or `contains` for literal text and `regex` for a regular expression. Both ignore case and require nonblank text.
+Single quotes preserve backslashes in regular expressions.
+
+Specify `delay` in whole seconds. Use `0` for no extra wait.
+
+* A single value applies to every retry. For example, `delay = 600` waits 10 minutes after each failure.
+* A list sets the wait for each retry. With `[60, 300, 900]`, YTPTube waits 1 minute before the first retry,
+  5 minutes before the second, and 15 minutes before each later retry.
+
+The retry number applies to the download, even if the error changes.
+Built-in rules and rules without `delay` use `YTP_RETRY_DELAY`. If several rules match, the longest wait applies.
 If `YTP_RETRY_FRESH=true`, the last retry starts from scratch.
 
 ## How do I run Toolbox tools after a download?

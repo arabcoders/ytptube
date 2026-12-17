@@ -3,11 +3,13 @@
 import asyncio
 import time
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.features.downloads.items import Item, ItemDTO
 from app.library.ag_utils import ag
+from app.library.config import RetryRule
 from app.library.Events import Events
 from app.library.logging import get_logger
 from app.library.Utils import dt_delta, str_to_dt
@@ -15,7 +17,7 @@ from app.library.Utils import dt_delta, str_to_dt
 from .temp_manager import discard_temp, read_marker, temp_name
 
 if TYPE_CHECKING:
-    from app.library.config import Config, RetryRule
+    from app.library.config import Config
 
     from .core import Download
     from .queue_manager import DownloadQueue
@@ -23,19 +25,28 @@ if TYPE_CHECKING:
 LOG = get_logger()
 
 RETRYABLE_ERRORS = (
-    "http error 403",
-    "http error 410",
-    "http error 416",
-    "bytes read",
+    RetryRule(pattern="http error 403"),
+    RetryRule(pattern="http error 410"),
+    RetryRule(pattern="http error 416"),
+    RetryRule(pattern="bytes read"),
 )
 
 
-def is_retryable_error(error: str | None, rules: tuple["RetryRule", ...] = RETRYABLE_ERRORS) -> bool:
+def retry_delay(error: str | None, rules: tuple[RetryRule, ...], attempt: int, default: int) -> int | None:
     if not error:
-        return False
+        return None
 
     text = error.casefold()
-    return any(rule.casefold() in text if isinstance(rule, str) else rule.search(error) is not None for rule in rules)
+    delay = None
+    for rule in rules:
+        pattern = rule.pattern
+        matches = pattern.casefold() in text if isinstance(pattern, str) else pattern.search(error) is not None
+        if not matches:
+            continue
+
+        seconds = rule.delays[min(attempt, len(rule.delays) - 1)] if rule.delays else default
+        delay = seconds if delay is None else max(delay, seconds)
+    return delay
 
 
 async def check_for_stale(queue: "DownloadQueue") -> None:
@@ -280,15 +291,24 @@ async def check_retries(queue: "DownloadQueue") -> None:
             continue
 
         retry_attempt = item.info.extras.get("retry_attempt", 0)
-        if not isinstance(retry_attempt, int) or retry_attempt >= retry_limit:
+        if not isinstance(retry_attempt, int) or not 0 <= retry_attempt < retry_limit:
             continue
 
-        if not is_retryable_error(item.info.error, common):
-            extractor = item.info.get_extractor() if scoped else None
-            if not extractor or not is_retryable_error(item.info.error, scoped.get(extractor.casefold(), ())):
+        extractor = item.info.get_extractor() if scoped else None
+        applicable = common + scoped.get(extractor.casefold(), ()) if extractor else common
+        delay = retry_delay(item.info.error, applicable, retry_attempt, queue.config.retry_delay)
+        if delay is None:
+            continue
+
+        if delay:
+            failed_at = item.info.extras.get("retry_failed_at")
+            if not isinstance(failed_at, int | float):
+                failed_at = parsedate_to_datetime(item.info.datetime).replace(tzinfo=UTC).timestamp()
+            if time.time() < failed_at + delay:
                 continue
 
         retry_attempt += 1
+        item.info.extras.pop("retry_failed_at", None)
         item.info.extras["retry_attempt"] = retry_attempt
         cli = retry_cli(item.info, queue.config)
         fresh = cli != item.info.cli
