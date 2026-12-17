@@ -18,7 +18,7 @@ import app.features.downloads.runtime.bootstrap as download_runtime
 from app.features.downloads.items import Item, ItemDTO
 from app.features.downloads.models import DownloadModel
 from app.features.downloads.repository import DownloadsRepository
-from app.features.downloads.runtime import item_adder, queue_manager
+from app.features.downloads.runtime import item_adder, monitors, queue_manager
 from app.features.downloads.runtime.core import Download
 from app.features.downloads.runtime.hooks import HookHandlers, NestedLogger
 from app.features.downloads.runtime.pool_manager import PoolManager
@@ -29,6 +29,7 @@ from app.features.downloads.runtime.temp_manager import TempManager
 from app.features.downloads.runtime.types import Terminator
 from app.features.downloads.runtime.video_processor import add_video
 from app.features.downloads.store import DataStore, StoreType
+from app.library.config import RetryRule
 from app.library.Events import EventBus, Events
 
 
@@ -123,17 +124,15 @@ class TestNestedLogger:
 class TestScheduledRetry:
     @staticmethod
     def queue(*, retry: int = 2, retry_fresh: bool = True, attempt: int = 0, continuedl: bool = True):
-        from app.features.downloads.runtime.monitors import RETRYABLE_ERRORS
-
         info = make_item()
         info.status = "error"
-        info.error = f"ERROR: {RETRYABLE_ERRORS[0]}"
+        info.error = "HTTP Error 403: Forbidden"
         info.extras = {"retry_attempt": attempt}
         info.cli = "--format best"
         cast(Any, info).get_ytdlp_opts = lambda: SimpleNamespace(get_all=lambda: {"continuedl": continuedl})
         item = SimpleNamespace(info=info, is_live=False)
         queue: Any = SimpleNamespace(
-            config=SimpleNamespace(retry=retry, retry_fresh=retry_fresh, retry_errors={}),
+            config=SimpleNamespace(retry=retry, retry_delay=0, retry_fresh=retry_fresh, retry_errors={}),
             is_paused=lambda: False,
             done=SimpleNamespace(empty=lambda: True, items=lambda: [], put=AsyncMock()),
             clear=AsyncMock(),
@@ -143,11 +142,11 @@ class TestScheduledRetry:
         return queue
 
     def test_retryable_error(self) -> None:
-        from app.features.downloads.runtime.monitors import is_retryable_error
+        from app.features.downloads.runtime.monitors import RETRYABLE_ERRORS, retry_delay
 
-        assert is_retryable_error("HTTP Error 403: Forbidden")
-        assert is_retryable_error("4102066 bytes read, 6199501 more expected")
-        assert not is_retryable_error("Unable to extract video")
+        assert retry_delay("HTTP Error 403: Forbidden", RETRYABLE_ERRORS, 0, 300) == 300
+        assert retry_delay("4102066 bytes read, 6199501 more expected", RETRYABLE_ERRORS, 1, 0) == 0
+        assert retry_delay("Unable to extract video", RETRYABLE_ERRORS, 0, 300) is None
 
     @pytest.mark.asyncio
     async def test_retry(self) -> None:
@@ -183,10 +182,13 @@ class TestScheduledRetry:
 
         queue = self.queue()
         queue.config.retry_errors = {
-            "global": ("Connection reset by peer (socket)", re.compile(r"\bHTTP Error 50[234]\b", re.IGNORECASE)),
+            "global": (
+                RetryRule(pattern="Connection reset by peer (socket)"),
+                RetryRule(pattern=re.compile(r"\bHTTP Error 50[234]\b", re.IGNORECASE)),
+            ),
             "youtube": (
-                "Sign in to confirm you’re not a bot",
-                re.compile(r"unable to download fragment \d+", re.IGNORECASE),
+                RetryRule(pattern="Sign in to confirm you’re not a bot"),
+                RetryRule(pattern=re.compile(r"unable to download fragment \d+", re.IGNORECASE)),
             ),
         }
         item = queue.done.get_many_by_status.return_value[0][1]
@@ -196,6 +198,36 @@ class TestScheduledRetry:
         await check_retries(queue)
 
         assert queue.add.await_count == int(retry)
+
+    @pytest.mark.parametrize(
+        ("extractor", "attempt", "delay"),
+        [("Youtube", 0, 900), ("youtube", 1, 7200), ("youtube", 2, 7200), ("Vimeo", 1, 900)],
+    )
+    @pytest.mark.asyncio
+    async def test_retry_cooldown(self, extractor: str, attempt: int, delay: int) -> None:
+        queue = self.queue(retry=3, attempt=attempt)
+        queue.config.retry_delay = 60
+        queue.config.retry_errors = {
+            "global": (RetryRule(pattern="forbidden", delays=(900,)),),
+            "youtube": (RetryRule(pattern=re.compile("bot"), delays=(300, 7200)),),
+        }
+        info = queue.done.get_many_by_status.return_value[0][1].info
+        info.archive_id = f"{extractor} video"
+        info.error = "Sign in to confirm you're not a bot\nHTTP Error 403: Forbidden"
+        info.extras["retry_failed_at"] = 1000
+
+        with patch.object(monitors, "time") as clock:
+            clock.time.return_value = 1000 + delay - 1
+            await monitors.check_retries(queue)
+            queue.clear.assert_not_awaited()
+            queue.add.assert_not_awaited()
+            assert info.extras["retry_attempt"] == attempt
+
+            clock.time.return_value += 1
+            await monitors.check_retries(queue)
+
+        queue.add.assert_awaited_once()
+        assert queue.add.await_args.kwargs["item"].extras == {"retry_attempt": attempt + 1}
 
     @pytest.mark.parametrize("raises", [False, True])
     @pytest.mark.asyncio
@@ -264,6 +296,7 @@ class TestRetry:
     async def test_batch(self) -> None:
         info = make_item()
         info.status = "error"
+        info.extras = {"retry_failed_at": 1000, "retry_attempt": 1}
         item = Download(info=info)
         queue: Any = SimpleNamespace(
             done=SimpleNamespace(
@@ -287,6 +320,7 @@ class TestRetry:
         queue.done.bulk_delete.assert_awaited_once_with([info._id])
         retry = queue.add.await_args.args[0]
         assert retry.url == info.url
+        assert retry.extras == {"retry_attempt": 1}
         assert retry.requeued is False
         events = queue._notify.emit.call_args_list
         assert events[0].args[0] == Events.LOG_INFO

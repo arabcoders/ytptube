@@ -130,7 +130,9 @@ async def test_retry_conditions(
     )
     items = [(info._id, Download(info=info))]
     queue = Mock(
-        config=Mock(temp_path=str(tmp_path), retry=1, retry_fresh=True, retry_errors={}, ytdlp_debug=False),
+        config=Mock(
+            temp_path=str(tmp_path), retry=1, retry_delay=0, retry_fresh=True, retry_errors={}, ytdlp_debug=False
+        ),
         is_paused=Mock(return_value=False),
         clear=AsyncMock(),
         get_item=AsyncMock(return_value=(None, None)),

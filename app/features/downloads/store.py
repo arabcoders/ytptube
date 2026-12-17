@@ -1,3 +1,4 @@
+import time
 from collections import OrderedDict
 from collections.abc import Iterable
 from email.utils import parsedate_to_datetime
@@ -207,6 +208,8 @@ class DataStore:
 
     async def put(self, value: Download, no_notify: bool = False) -> Download:
         _ = no_notify
+        if self._type == StoreType.HISTORY and value.info.status == "error":
+            value.info.extras.setdefault("retry_failed_at", time.time())
         self._dict[value.info._id] = value
         await self._connection.enqueue_upsert(str(self._type), value.info.to_download_model(str(self._type)))
         return self._dict[value.info._id]

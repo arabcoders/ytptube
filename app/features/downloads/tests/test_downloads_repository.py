@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from email.utils import formatdate
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
 
-from app.features.downloads.repository import DownloadsRepository
-from app.features.downloads.store import StoreType
+from app.features.downloads import store
 from app.features.downloads.items import ItemDTO
+from app.features.downloads.repository import DownloadsRepository
+from app.features.downloads.runtime import monitors
+from app.features.downloads.store import DataStore, StoreType
 from app.library.sqlite_store import SqliteStore
 
 
@@ -43,6 +47,44 @@ async def test_round_trip(repository: DownloadsRepository) -> None:
     assert loaded is not None
     assert loaded._id == item._id
     assert loaded.datetime == formatdate(model.created_at.timestamp())
+
+
+@pytest.mark.asyncio
+async def test_retry_restart(repository: DownloadsRepository, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Mock()
+    monkeypatch.setattr(monitors, "time", clock)
+    monkeypatch.setattr(store, "time", clock)
+    info = make_item("https://example.test/retry")
+    info.status = "error"
+    info.error = "HTTP Error 403"
+    model = info.to_download_model(StoreType.HISTORY.value)
+    model.created_at = datetime(2024, 1, 1, tzinfo=UTC)
+    queue = Mock(
+        config=Mock(retry=2, retry_delay=7200, retry_fresh=False, retry_errors={}),
+        is_paused=Mock(return_value=False),
+        done=DataStore(StoreType.HISTORY, repository),
+        clear=AsyncMock(),
+        add=AsyncMock(return_value={"status": "error", "msg": "Unable to extract info."}),
+    )
+
+    async with asyncio.timeout(5):
+        await repository.restore([model])
+        clock.time.return_value = model.created_at.timestamp() + 7199
+        await monitors.check_retries(queue)
+        queue.add.assert_not_awaited()
+
+        clock.time.return_value += 1
+        await monitors.check_retries(queue)
+        queue.add.assert_awaited_once()
+        await repository.flush()
+
+        queue.done = DataStore(StoreType.HISTORY, repository)
+        clock.time.return_value += 7199
+        await monitors.check_retries(queue)
+        queue.add.assert_awaited_once()
+        clock.time.return_value += 1
+        await monitors.check_retries(queue)
+        assert queue.add.await_args_list[1].kwargs["item"].extras == {"retry_attempt": 2}
 
 
 @pytest.mark.asyncio

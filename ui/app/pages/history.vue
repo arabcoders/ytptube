@@ -345,9 +345,9 @@
                 <button
                   v-if="item.error"
                   type="button"
-                  class="block w-full text-start text-sm text-error"
+                  class="block w-full cursor-text select-text text-start text-sm text-error"
                   :aria-expanded="isExpanded(item._id, 'error')"
-                  @click="toggleExpand(item._id, 'error')"
+                  @click="toggleExpand(item._id, 'error', $event)"
                 >
                   <span
                     :class="
@@ -362,9 +362,9 @@
                 <button
                   v-if="showMessage(item)"
                   type="button"
-                  class="block w-full text-start text-sm text-error"
+                  class="block w-full cursor-text select-text text-start text-sm text-error"
                   :aria-expanded="isExpanded(item._id, 'msg')"
-                  @click="toggleExpand(item._id, 'msg')"
+                  @click="toggleExpand(item._id, 'msg', $event)"
                 >
                   <span
                     :class="

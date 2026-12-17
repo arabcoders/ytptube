@@ -193,7 +193,7 @@ class DownloadQueue(metaclass=Singleton):
                         cookies=item.info.cookies or "",
                         template=item.info.template or "",
                         cli=item.info.cli or "",
-                        extras={**item.info.extras},
+                        extras={k: v for k, v in item.info.extras.items() if k != "retry_failed_at"},
                         auto_start=item.info.auto_start,
                     )
                 )

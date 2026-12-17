@@ -35,7 +35,11 @@ SUPPORTED_CODECS: tuple[str, ...] = ("h264_qsv", "h264_nvenc", "h264_amf", "h264
 
 _HTTP_TOKEN: re.Pattern[str] = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 
-type RetryRule = str | re.Pattern[str]
+
+@dataclass(frozen=True, kw_only=True)
+class RetryRule:
+    pattern: str | re.Pattern[str]
+    delays: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -150,22 +154,35 @@ def _external_auth_config(data: dict[str, object], base_dir: Path) -> ExternalAu
 
 def _retry_rule(value: object, field: str) -> RetryRule:
     if isinstance(value, str) and value.strip():
-        return value
+        return RetryRule(pattern=value)
 
-    if not isinstance(value, dict) or value.keys() != {"regex"}:
-        msg = f"{field} must be a non-empty string or a table with a regex key"
+    if not isinstance(value, dict) or value.keys() - {"delay"} not in ({"regex"}, {"contains"}):
+        msg = f"{field} must be a non-empty string or a table with either regex or contains and an optional delay"
         raise ValueError(msg)
 
-    pattern = value["regex"]
+    delays: tuple[int, ...] = ()
+    if "delay" in value:
+        delay = value["delay"]
+        values = delay if isinstance(delay, list) else [delay]
+        if not values or any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in values):
+            msg = f"{field}.delay must be a non-negative integer or a non-empty array of non-negative integers"
+            raise ValueError(msg)
+        delays = tuple(values)
+
+    key = "regex" if "regex" in value else "contains"
+    pattern = value[key]
     if not isinstance(pattern, str) or not pattern.strip():
-        msg = f"{field}.regex must be a non-empty string"
+        msg = f"{field}.{key} must be a non-empty string"
         raise ValueError(msg)
 
-    try:
-        return re.compile(pattern, re.IGNORECASE)
-    except (re.error, OverflowError) as exc:
-        msg = f"Invalid regular expression at {field}.regex: {exc!s}"
-        raise ValueError(msg) from exc
+    if key == "regex":
+        try:
+            pattern = re.compile(pattern, re.IGNORECASE)
+        except (re.error, OverflowError) as exc:
+            msg = f"Invalid regular expression at {field}.regex: {exc!s}"
+            raise ValueError(msg) from exc
+
+    return RetryRule(pattern=pattern, delays=delays)
 
 
 def _retry_errors_config(data: dict[str, object]) -> dict[str, tuple[RetryRule, ...]]:
@@ -228,6 +245,9 @@ class Config(metaclass=Singleton):
 
     retry: int = 0
     """Number of additional attempts allowed for retryable download failures."""
+
+    retry_delay: int = 0
+    """Default wait in seconds after a retryable failure."""
 
     retry_fresh: bool = False
     """Use a fresh download on the final retry attempt."""
@@ -501,6 +521,7 @@ class Config(metaclass=Singleton):
         "debugpy_port",
         "download_info_expires",
         "retry",
+        "retry_delay",
         "auto_clear_history_days",
         "temp_max_age",
         "default_pagination",
@@ -658,6 +679,9 @@ class Config(metaclass=Singleton):
                 setattr(self, k, int(v))
                 if k == "auth_session_days" and self.auth_session_days < 1:
                     msg = "Config variable 'auth_session_days' must be at least 1."
+                    raise ValueError(msg)
+                if k == "retry_delay" and self.retry_delay < 0:
+                    msg = "Config variable 'retry_delay' must be non-negative."
                     raise ValueError(msg)
 
             if k in self._float_vars:

@@ -1,3 +1,5 @@
+import { ref } from 'vue';
+
 export const useExpandableMeta = () => {
   const expandedItems = ref<Record<string, Set<string>>>({});
 
@@ -9,7 +11,22 @@ export const useExpandableMeta = () => {
     return String(itemId);
   };
 
-  const toggleExpand = (itemId: string | number | undefined | null, field: string): void => {
+  const toggleExpand = (
+    itemId: string | number | undefined | null,
+    field: string,
+    event?: MouseEvent,
+  ): void => {
+    if (event?.detail && event.currentTarget instanceof HTMLElement) {
+      const selection = window.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        selection.getRangeAt(0).intersectsNode(event.currentTarget)
+      ) {
+        return;
+      }
+    }
+
     const key = normalizeId(itemId);
     if (!key) {
       return;
