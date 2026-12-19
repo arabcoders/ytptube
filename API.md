@@ -626,8 +626,6 @@ or an error (see [Error Responses](#error-responses) for the full format):
 ### POST /api/yt-dlp/command/
 **Purpose**: Build a complete yt-dlp CLI command string with priority-based argument merging from user input, presets, and defaults.
 
-**Requires**: Console must be enabled (`YTP_CONSOLE_ENABLED=true` env).
-
 **Body**: JSON object:
 ```json
 {
@@ -656,7 +654,6 @@ will be added to the command.
 ```
 
 **Error Responses**:
-- `403 Forbidden` if console is disabled
 - `400 Bad Request` if body is invalid JSON or Item format validation fails
 - `400 Bad Request` if CLI command building fails
 

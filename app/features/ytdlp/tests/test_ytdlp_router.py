@@ -9,6 +9,8 @@ import pytest
 from app.features.conditions.service import Conditions
 from app.features.ytdlp import router
 from app.features.ytdlp.utils import arg_converter
+from app.library.config import Config
+from app.library.encoder import Encoder
 from app.tests.helpers import url_for
 
 
@@ -66,6 +68,30 @@ def url_matcher(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     matcher = AsyncMock(return_value=None)
     monkeypatch.setattr(Conditions, "get_instance", lambda: Mock(match_url=matcher))
     return matcher
+
+
+@pytest.mark.asyncio
+async def test_command_without_console(monkeypatch: pytest.MonkeyPatch, test_client) -> None:
+    config = Config.get_instance()
+    monkeypatch.setattr(config, "console_enabled", False)
+    monkeypatch.setattr(router.YTDLPCli, "_get_presets", staticmethod(dict))
+
+    async def handler(request):
+        return await router.make_command(request, config, Encoder())
+
+    client = await test_client({"make_command": handler})
+    data = {"url": "https://example.com/video", "cli": "--write-subs"}
+    response = await client.post(url_for("make_command"), json=data)
+    assert response.status == 200
+    command = (await response.json())["command"]
+    assert "--write-subs" in command
+    assert data["url"] in command
+
+    preview = await client.post(url_for("make_command", query={"full": "true"}), json=data)
+    assert preview.status == 200
+    result = await preview.json()
+    assert result["command"] == command
+    assert result["ytdlp"]["writesubtitles"] is True
 
 
 @pytest.mark.asyncio

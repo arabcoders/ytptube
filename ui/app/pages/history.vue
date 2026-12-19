@@ -605,6 +605,7 @@ import { useConfirm } from '~/composables/useConfirm';
 import { useDirtyCloseGuard } from '~/composables/useDirtyCloseGuard';
 import { useDialog } from '~/composables/useDialog';
 import { downloadTitleTooltip, useDownloadTitle } from '~/composables/useDownloadTitle';
+import { copyDownloadCommand } from '~/utils/copyDownloadCommand';
 import { useAppSocket } from '~/composables/useAppSocket';
 import { useExpandableMeta } from '~/composables/useExpandableMeta';
 import { useHistoryState } from '~/composables/useHistoryState';
@@ -1001,6 +1002,11 @@ const itemActionGroups = (item: StoreItem): DropdownMenuItem[][] => {
       label: t('common.addToDownloadForm'),
       icon: 'i-lucide-copy',
       onSelect: () => void toNewDownload(item),
+    },
+    {
+      label: `${t('common.copy')}: yt-dlp CLI`,
+      icon: 'i-lucide-terminal',
+      onSelect: () => void copyDownloadCommand(item),
     },
   ]);
 
