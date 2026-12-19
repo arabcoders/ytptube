@@ -168,7 +168,25 @@ class PlayerManager:
         external = sorted(
             get_subtitle_tracks(path), key=lambda track: (SOURCE_FORMATS.index(track.source_format), str(track.file))
         )
-        sidecars = {f"x{index}": (track.file, generation(track.file)) for index, track in enumerate(external)}
+        sidecars = {}
+        subtitles = {}
+        for track in external:
+            try:
+                track_identity = generation(track.file)
+            except FileNotFoundError:
+                continue
+
+            track_id = f"x{len(sidecars)}"
+            sidecars[track_id] = (track.file, track_identity)
+            subtitles[track_id] = {
+                "id": track_id,
+                "lang": track.lang,
+                "name": track.name,
+                "source_format": track.source_format,
+                "delivery_format": track.delivery_format,
+                "renderer": track.renderer,
+            }
+
         settings = self._settings()
         key = (owner, path, identity, tuple(sidecars.values()), settings)
         if len(self.players) >= MAX_PLAYERS:
@@ -189,17 +207,6 @@ class PlayerManager:
                     msg = "Player resource capacity is full."
                     raise PlayerError(msg, 503)
                 self._drop(idle[0])
-            subtitles = {
-                f"x{index}": {
-                    "id": f"x{index}",
-                    "lang": track.lang,
-                    "name": track.name,
-                    "source_format": track.source_format,
-                    "delivery_format": track.delivery_format,
-                    "renderer": track.renderer,
-                }
-                for index, track in enumerate(external)
-            }
             resource = Resource(
                 id=hashlib.sha256(repr(key).encode()).hexdigest(),
                 key=key,
