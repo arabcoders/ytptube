@@ -2097,8 +2097,16 @@ class TestStatusTracker:
         assert 1 == len(queue.items)
         assert isinstance(queue.items[0], Terminator)
 
+    @pytest.fixture
+    def progress_clock(self, monkeypatch: pytest.MonkeyPatch) -> Mock:
+        clock = Mock(wraps=time)
+        clock.monotonic.return_value = 100.0
+        monkeypatch.setattr("app.features.downloads.runtime.status_tracker.time", clock)
+        return clock
+
     @pytest.mark.asyncio
-    async def test_progress_emits_item_progress(self, mock_config: dict[str, Any]) -> None:
+    @pytest.mark.usefixtures("progress_clock")
+    async def test_progress_event(self, mock_config: dict[str, Any]) -> None:
         st = StatusTracker(**mock_config)
         st.info.status = "downloading"
         calls: list = []
@@ -2135,7 +2143,7 @@ class TestStatusTracker:
         assert updated_calls[0][1]["data"] is st.info
 
     @pytest.mark.asyncio
-    async def test_progress_throttled(self, mock_config: dict[str, Any]) -> None:
+    async def test_progress_throttled(self, mock_config: dict[str, Any], progress_clock: Mock) -> None:
         st = StatusTracker(**mock_config)
         st.info.status = "downloading"
         st._progress_interval = 0.5
@@ -2143,22 +2151,17 @@ class TestStatusTracker:
         st._notify = Mock()
         st._notify.emit = Mock(side_effect=lambda *a, **kw: calls.append((a, kw)))
 
-        await st.process_status_update(
-            {"id": "test-id", "status": "downloading", "downloaded_bytes": 10, "total_bytes": 100}
-        )
-        await st.process_status_update(
-            {"id": "test-id", "status": "downloading", "downloaded_bytes": 20, "total_bytes": 100}
-        )
-        await st.process_status_update(
-            {"id": "test-id", "status": "downloading", "downloaded_bytes": 30, "total_bytes": 100}
-        )
+        for now, downloaded in ((100.0, 10), (100.25, 20), (100.49, 30), (100.5, 40)):
+            progress_clock.monotonic.return_value = now
+            await st.process_status_update(
+                {"id": "test-id", "status": "downloading", "downloaded_bytes": downloaded, "total_bytes": 100}
+            )
+            assert st._pending_progress == (downloaded in {20, 30})
 
-        progress_calls = [c for c in calls if c[0][0] == Events.ITEM_PROGRESS]
-        assert len(progress_calls) == 1, "Rapid ticks should be throttled to one emission"
-        assert st._pending_progress is True
+        assert [kw["data"]["downloaded_bytes"] for args, kw in calls if args[0] == Events.ITEM_PROGRESS] == [10, 40]
 
     @pytest.mark.asyncio
-    async def test_flush_on_status_change(self, mock_config: dict[str, Any]) -> None:
+    async def test_flush_pending_progress(self, mock_config: dict[str, Any], progress_clock: Mock) -> None:
         st = StatusTracker(**mock_config)
         st.info.status = "downloading"
         st._progress_interval = 10.0
@@ -2169,6 +2172,7 @@ class TestStatusTracker:
         await st.process_status_update(
             {"id": "test-id", "status": "downloading", "downloaded_bytes": 10, "total_bytes": 100}
         )
+        progress_clock.monotonic.return_value += 1
         await st.process_status_update(
             {"id": "test-id", "status": "downloading", "downloaded_bytes": 50, "total_bytes": 100}
         )
@@ -2177,10 +2181,9 @@ class TestStatusTracker:
 
         await st.process_status_update({"id": "test-id", "status": "error", "error": "fail"})
 
-        progress_calls = [c for c in calls if c[0][0] == Events.ITEM_PROGRESS]
-        updated_calls = [c for c in calls if c[0][0] == Events.ITEM_UPDATED]
-        assert len(progress_calls) == 2, "Pending progress should be flushed before status change"
-        assert len(updated_calls) == 1
+        events = [args[0] for args, _ in calls if args[0] in (Events.ITEM_PROGRESS, Events.ITEM_UPDATED)]
+        assert events == [Events.ITEM_PROGRESS, Events.ITEM_PROGRESS, Events.ITEM_UPDATED]
+        assert [kw["data"]["downloaded_bytes"] for args, kw in calls if args[0] == Events.ITEM_PROGRESS] == [10, 50]
         assert st._pending_progress is False
 
 

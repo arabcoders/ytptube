@@ -11,7 +11,7 @@ from app.library.cache import Cache, CacheEntry, JsonPersistence
 @pytest.fixture
 def advance_clock(monkeypatch: pytest.MonkeyPatch):
     now = [1000.0]
-    monkeypatch.setattr("app.library.cache.time.time", lambda: now[0])
+    monkeypatch.setattr("app.library.cache.time", MagicMock(time=lambda: now[0]))
 
     def advance(seconds: float) -> None:
         now[0] += seconds
@@ -33,7 +33,7 @@ class TestCache:
         self.cache.set("key1", "value1")
         assert self.cache.get("key1") == "value1"
 
-    def test_persistence_roundtrip(self, tmp_path):
+    def test_persistence_roundtrip(self, tmp_path, advance_clock):
         persistence = JsonPersistence(tmp_path / "cache.json")
         self.cache.set("key", {"value": 1}, ttl=60, persist=True)
         self.cache._persistence = persistence
@@ -43,7 +43,10 @@ class TestCache:
         restored = Cache(persistence)
         with patch("app.library.cache.Scheduler.add"):
             restored.attach(MagicMock(on_shutdown=[]))
+        advance_clock(59)
         assert restored.get("key") == {"value": 1}
+        advance_clock(1)
+        assert restored.get("key") is None
 
     def test_nonpersistent_not_saved(self, tmp_path):
         persistence = JsonPersistence(tmp_path / "cache.json")
@@ -196,16 +199,16 @@ class TestCache:
         advance_clock(0.2)
         assert not self.cache.has("expiring")
 
-    def test_ttl_method(self):
+    def test_ttl_method(self, advance_clock):
         # Key without TTL
         self.cache.set("permanent", "value")
         assert self.cache.ttl("permanent") is None
 
         # Key with TTL
         self.cache.set("temporary", "value", ttl=1.0)
-        ttl = self.cache.ttl("temporary")
-        assert ttl is not None
-        assert 0.5 < ttl <= 1.0
+        assert self.cache.ttl("temporary") == 1.0
+        advance_clock(0.25)
+        assert self.cache.ttl("temporary") == 0.75
 
         # Non-existent key
         assert self.cache.ttl("nonexistent") is None
@@ -372,14 +375,13 @@ class TestCache:
         assert self.cache.get("short") is None
 
     @pytest.mark.asyncio
-    async def test_cleanup_no_expired_entries(self):
+    async def test_cleanup_unexpired(self, advance_clock):
         self.cache.set("key1", "value1")
         self.cache.set("key2", "value2", ttl=1.0)
 
-        # Run cleanup when nothing is expired
+        advance_clock(0.75)
         await self.cache.cleanup()
 
-        # Verify all keys still exist
         assert self.cache.get("key1") == "value1"
         assert self.cache.get("key2") == "value2"
 

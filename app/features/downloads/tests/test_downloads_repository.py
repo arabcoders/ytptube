@@ -22,13 +22,15 @@ async def repository() -> AsyncGenerator[DownloadsRepository, None]:
     SqliteStore._reset_singleton()
     DownloadsRepository._reset_singleton()
     store = SqliteStore.get_instance(db_path=":memory:downloads-tests")
-    await store.get_connection()
+    await asyncio.wait_for(store.get_connection(), 5)
     repository = DownloadsRepository(session=lambda: store.sessionmaker()())
     yield repository
-    await repository.shutdown()
-    await store.close()
-    SqliteStore._reset_singleton()
-    DownloadsRepository._reset_singleton()
+    try:
+        await asyncio.wait_for(repository.shutdown(), 5)
+    finally:
+        await asyncio.wait_for(store.close(), 5)
+        SqliteStore._reset_singleton()
+        DownloadsRepository._reset_singleton()
 
 
 def make_item(url: str, position: int | None = None) -> ItemDTO:
@@ -36,17 +38,22 @@ def make_item(url: str, position: int | None = None) -> ItemDTO:
 
 
 @pytest.mark.asyncio
-async def test_round_trip(repository: DownloadsRepository) -> None:
+async def test_round_trip(repository: DownloadsRepository, monkeypatch: pytest.MonkeyPatch) -> None:
     item = make_item("https://example.test/item")
     model = item.to_download_model(StoreType.HISTORY.value)
+    model.created_at = datetime(2024, 1, 1, tzinfo=UTC)
+    written = datetime(2024, 1, 1, 0, 0, 1, tzinfo=UTC)
+    monkeypatch.setattr("app.features.downloads.repository.utcnow", lambda: written)
     assert "datetime" not in model.data
-    await repository.enqueue_upsert(StoreType.HISTORY.value, model)
-    await repository.flush()
 
-    loaded = await repository.get(StoreType.HISTORY.value, url=item.url)
+    async with asyncio.timeout(5):
+        await repository.enqueue_upsert(StoreType.HISTORY.value, model)
+        await repository.flush()
+        loaded = await repository.get(StoreType.HISTORY.value, url=item.url)
+
     assert loaded is not None
     assert loaded._id == item._id
-    assert loaded.datetime == formatdate(model.created_at.timestamp())
+    assert loaded.datetime == formatdate(written.timestamp())
 
 
 @pytest.mark.asyncio
@@ -103,14 +110,17 @@ async def test_queue_order(repository: DownloadsRepository) -> None:
     first = make_item("https://example.test/first", 2)
     second = make_item("https://example.test/second", 1)
     old = make_item("https://example.test/old")
-    for item in (first, second, old):
+    new = make_item("https://example.test/new")
+    models = []
+    for minute, item in ((3, new), (1, first), (0, old), (2, second)):
         model = item.to_download_model(StoreType.QUEUE.value)
-        model.created_at = datetime.now(UTC)
-        await repository.enqueue_upsert(StoreType.QUEUE.value, model)
-    await repository.flush()
+        model.created_at = datetime(2024, 1, 1, 0, minute, tzinfo=UTC)
+        models.append(model)
 
-    saved = await repository.fetch_saved(StoreType.QUEUE.value)
-    assert [item.url for _, item in saved] == [second.url, first.url, old.url]
+    async with asyncio.timeout(5):
+        await repository.restore(models)
+        saved = await repository.fetch_saved(StoreType.QUEUE.value)
+    assert [item.url for _, item in saved] == [second.url, first.url, old.url, new.url]
 
 
 @pytest.mark.asyncio
@@ -128,18 +138,27 @@ async def test_crud_filters(repository: DownloadsRepository) -> None:
     assert len(await repository.get_many_by_status(StoreType.HISTORY.value, "!finished")) == 1
 
 
-@pytest.mark.asyncio
-async def test_conditions_pages(repository: DownloadsRepository) -> None:
-    for index in range(5):
+@pytest_asyncio.fixture
+async def history(repository: DownloadsRepository) -> DownloadsRepository:
+    models = []
+    for index in (3, 6, 1, 5, 0, 2, 4):
         item = make_item(f"https://example.test/{index}")
         item.title = f"Video {index}"
-        await repository.enqueue_upsert(StoreType.HISTORY.value, item.to_download_model(StoreType.HISTORY.value))
-    await repository.flush()
+        model = item.to_download_model(StoreType.HISTORY.value)
+        model.created_at = datetime(2024, 1, 1, 0, index, tzinfo=UTC)
+        models.append(model)
+    await asyncio.wait_for(repository.restore(models), 5)
+    return repository
 
-    match = await repository.get_item(StoreType.HISTORY.value, title=("in", "Video"), missing="x")
+
+@pytest.mark.asyncio
+async def test_conditions_pages(history: DownloadsRepository) -> None:
+    async with asyncio.timeout(5):
+        match = await history.get_item(StoreType.HISTORY.value, title=("in", "Video"), missing="x")
+        items, total, page, pages = await history.paginate(StoreType.HISTORY.value, 99, 2, "DESC")
     assert match is not None and match.title == "Video 0"
-    items, total, page, pages = await repository.paginate(StoreType.HISTORY.value, 99, 2, "DESC")
-    assert len(items) == 1 and total == 5 and page == 3 and pages == 3
+    assert (total, page, pages) == (7, 4, 4)
+    assert [item.title for _, item in items] == ["Video 0"]
 
 
 @pytest.mark.asyncio
@@ -167,15 +186,12 @@ async def test_delete_writes(repository: DownloadsRepository) -> None:
 
 
 @pytest.mark.asyncio
-async def test_pagination_order(repository: DownloadsRepository) -> None:
-    for index in range(7):
-        item = make_item(f"https://example.test/page/{index}")
-        model = item.to_download_model(StoreType.HISTORY.value)
-        model.created_at = datetime(2024, 1, 1, 0, index, tzinfo=UTC)
-        await repository.enqueue_upsert(StoreType.HISTORY.value, model)
-    await repository.flush()
-    items, total, page, pages = await repository.paginate(StoreType.HISTORY.value, 10, 3, "DESC")
-    assert len(items) == 1 and total == 7 and page == 3 and pages == 3
+@pytest.mark.parametrize(("order", "expected"), [("ASC", [3, 4, 5]), ("DESC", [3, 2, 1])])
+async def test_pagination_order(history: DownloadsRepository, order: str, expected: list[int]) -> None:
+    async with asyncio.timeout(5):
+        items, total, page, pages = await history.paginate(StoreType.HISTORY.value, 2, 3, order)
+    assert (total, page, pages) == (7, 2, 3)
+    assert [item.title for _, item in items] == [f"Video {index}" for index in expected]
 
 
 @pytest.mark.asyncio

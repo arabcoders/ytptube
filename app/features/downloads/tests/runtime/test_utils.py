@@ -2,7 +2,7 @@ import asyncio
 import logging
 import os
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -80,26 +80,20 @@ class TestProcessUtilities:
 
     def test_wait_timeout_delay(self) -> None:
         proc = Mock()
-        call_count = [0]
-
-        def is_alive_side_effect():
-            call_count[0] += 1
-            return call_count[0] < 3
-
-        proc.is_alive = Mock(side_effect=is_alive_side_effect)
-
-        with patch("time.sleep"):
+        proc.is_alive.side_effect = [True, True, False, False]
+        with patch("app.features.downloads.runtime.utils.time") as clock:
+            clock.time.side_effect = [0.0, 0.0, 0.1]
             result = wait_for_process_with_timeout(proc, timeout=1.0, check_interval=0.1)
 
         assert result is True
-        assert proc.is_alive.call_count >= 3
+        assert clock.sleep.call_args_list == [call(0.1), call(0.1)]
 
     def test_wait_process_timeout_expires(self) -> None:
         proc = Mock()
         proc.is_alive = Mock(return_value=True)
 
-        with patch("time.time") as mock_time, patch("time.sleep"):
-            mock_time.side_effect = [0, 0.5, 1.0, 1.5]
+        with patch("app.features.downloads.runtime.utils.time") as clock:
+            clock.time.side_effect = [0, 0.5, 1.0, 1.5]
             result = wait_for_process_with_timeout(proc, timeout=1.0, check_interval=0.1)
 
         assert result is False
