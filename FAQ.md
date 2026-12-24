@@ -603,7 +603,20 @@ shorter limit, add this to the CLI options:
 
 If the browser extractor fails, YTPTube falls back to the normal generic extractor.
 
-The Compose example saves Chrome's profile in `./chrome-config`, so cookies and settings survive container recreation.
+The Compose example saves the browser profile in `./chrome-config`, so cookies and settings survive container recreation.
+
+## When does a dedicated extractor use the browser integration?
+
+When you set `YTP_BROWSER_URL`, dedicated extractors that support browser retries can use the configured browser
+automatically. Keep your usual preset. If all responding player clients ask you to confirm that you are not a bot,
+the extractor retries the video page in the browser.
+
+If the page has no usable stream information, YTPTube keeps the original error. To disable the retry for a preset,
+replace `EXTRACTOR` with the extractor name in the preset's CLI options:
+
+```bash
+--extractor-args "EXTRACTOR:browser=0"
+```
 
 ---
 

@@ -559,6 +559,7 @@ import { useStorage } from '@vueuse/core';
 import { useConfirm } from '~/composables/useConfirm';
 import { useDialog } from '~/composables/useDialog';
 import { downloadTitleTooltip, useDownloadTitle } from '~/composables/useDownloadTitle';
+import { copyDownloadCommand } from '~/utils/copyDownloadCommand';
 import { useExpandableMeta } from '~/composables/useExpandableMeta';
 import { useMediaQuery } from '~/composables/useMediaQuery';
 import type { download_form_item } from '~/types/item';
@@ -992,6 +993,11 @@ const itemActionGroups = (item: StoreItem): DropdownMenuItem[][] => {
       label: t('common.localInformation'),
       icon: 'i-lucide-info',
       onSelect: () => view_info(`/api/history/${item._id}`, true),
+    },
+    {
+      label: `${t('common.copy')}: yt-dlp CLI`,
+      icon: 'i-lucide-terminal',
+      onSelect: () => void copyDownloadCommand(item),
     },
   ]);
 

@@ -476,7 +476,6 @@
             </UButton>
 
             <UButton
-              v-if="config.app.console_enabled"
               type="button"
               color="neutral"
               variant="outline"
@@ -535,11 +534,18 @@
             />
           </div>
 
-          <div v-else class="relative">
-            <div class="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-2">
+          <div v-else>
+            <div class="mb-2 flex flex-wrap items-center justify-end gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-terminal"
+                :label="`${t('common.copy')}: yt-dlp CLI`"
+                @click="copyText(`yt-dlp ${testResultsData.command}`)"
+              />
               <button
                 type="button"
-                class="pointer-events-auto inline-flex size-9 items-center justify-center rounded-md border border-default bg-default/90 text-toned shadow-sm transition-colors hover:text-default"
+                class="inline-flex size-9 items-center justify-center rounded-md border border-default bg-default/90 text-toned shadow-sm transition-colors hover:text-default"
                 :aria-label="t('common.toggleWrap')"
                 @click="toggleTestResultsWrap"
               >
@@ -547,7 +553,7 @@
               </button>
               <button
                 type="button"
-                class="pointer-events-auto inline-flex size-9 items-center justify-center rounded-md border border-default bg-default/90 text-toned shadow-sm transition-colors hover:text-default"
+                class="inline-flex size-9 items-center justify-center rounded-md border border-default bg-default/90 text-toned shadow-sm transition-colors hover:text-default"
                 :aria-label="t('common.copyText')"
                 @click="copyTestResults"
               >
@@ -816,21 +822,20 @@ const mobileActionGroups = computed(() => {
   ] as Array<Array<Record<string, unknown>>>;
 
   if (config.app.console_enabled) {
-    groups[0]?.push(
-      {
-        label: t('common.runCli'),
-        icon: 'i-lucide-terminal',
-        disabled: !hasValidUrl.value,
-        onSelect: () => void runCliCommand(),
-      },
-      {
-        label: t('common.showCompiledOptions'),
-        icon: 'i-lucide-flask-conical',
-        disabled: !hasValidUrl.value,
-        onSelect: () => void testDownloadOptions(),
-      },
-    );
+    groups[0]?.push({
+      label: t('common.runCli'),
+      icon: 'i-lucide-terminal',
+      disabled: !hasValidUrl.value,
+      onSelect: () => void runCliCommand(),
+    });
   }
+
+  groups[0]?.push({
+    label: t('common.showCompiledOptions'),
+    icon: 'i-lucide-flask-conical',
+    disabled: !hasValidUrl.value,
+    onSelect: () => void testDownloadOptions(),
+  });
 
   groups.push([
     {

@@ -1,8 +1,8 @@
 import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
-import time
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 import pytest_asyncio
@@ -56,7 +56,6 @@ class _CompletedProc:
         self.returncode: int | None = None
 
     async def wait(self) -> int:
-        await asyncio.sleep(0)
         self.returncode = self._exit_code
         return self._exit_code
 
@@ -87,6 +86,14 @@ class _TerminableProc:
         await self._done_event.wait()
         assert self.returncode is not None
         return self.returncode
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    clock = Mock()
+    clock.time.return_value = 1000.0
+    monkeypatch.setattr("app.library.TerminalSessionManager.time", clock)
+    return clock
 
 
 @pytest_asyncio.fixture
@@ -146,19 +153,14 @@ def _terminal_handlers(config: Config, encoder: Encoder, manager: TerminalSessio
     }
 
 
-async def _wait_for_active(manager: TerminalSessionManager) -> None:
-    async with asyncio.timeout(1):
-        while manager._active is None:
-            await asyncio.sleep(0.01)
-
-
-async def _wait_for_status(manager: TerminalSessionManager, session_id: str, status: str) -> None:
-    async with asyncio.timeout(1):
-        while True:
-            metadata = await manager.get_session(session_id)
-            if metadata is not None and metadata["status"] == status:
-                return
-            await asyncio.sleep(0.01)
+async def _wait_for_completion(manager: TerminalSessionManager, session_id: str) -> None:
+    async with asyncio.timeout(5):
+        active = manager._active
+        if active is not None:
+            assert active.session_id == session_id
+            await active.task
+        metadata = await manager.get_session(session_id)
+    assert metadata is not None and metadata["status"] == "completed"
 
 
 class TestTerminalSessionRoutes:
@@ -215,7 +217,7 @@ class TestTerminalSessionRoutes:
         assert manager._active is not None
         task = manager._active.task
         done_event.set()
-        await task
+        await asyncio.wait_for(task, timeout=5)
 
     @pytest.mark.asyncio
     async def test_stream_replays_resume(
@@ -239,7 +241,7 @@ class TestTerminalSessionRoutes:
         start_response = await client.post(url_for("system.terminal"), json={"command": "--version"})
         session_id = (await start_response.json())["session_id"]
 
-        await _wait_for_status(manager, session_id, "completed")
+        await _wait_for_completion(manager, session_id)
 
         status_response = await client.get(url_for("system.terminal.session", session_id=session_id))
         status_payload = await status_response.json()
@@ -270,6 +272,7 @@ class TestTerminalSessionRoutes:
         self,
         terminal_setup: tuple[Config, TerminalSessionManager, Encoder],
         monkeypatch: pytest.MonkeyPatch,
+        clock: Mock,
         test_client,
     ) -> None:
         config, manager, encoder = terminal_setup
@@ -288,14 +291,12 @@ class TestTerminalSessionRoutes:
         start_response = await client.post(url_for("system.terminal"), json={"command": "--help"})
         session_id = (await start_response.json())["session_id"]
 
-        await _wait_for_status(manager, session_id, "completed")
-
+        await _wait_for_completion(manager, session_id)
+        clock.time.return_value += 59
         before_expiry = await manager.get_session(session_id)
         assert before_expiry is not None
 
-        before_expiry["expires_at"] = time.time() - 1
-        manager._write_json(manager._metadata_path(session_id), before_expiry)
-
+        clock.time.return_value += 2
         expired = await manager.get_session(session_id)
         assert expired is None
         assert (manager.root_path / session_id).exists()
@@ -309,11 +310,10 @@ class TestTerminalSessionRoutes:
         self,
         terminal_setup: tuple[Config, TerminalSessionManager, Encoder],
         monkeypatch: pytest.MonkeyPatch,
+        clock: Mock,
         test_client,
     ) -> None:
         config, manager, encoder = terminal_setup
-        now = 1000.0
-        monkeypatch.setattr("app.library.TerminalSessionManager.time.time", lambda: now)
         manager._completed_retention = 20.0
         manager._drain_ttl = 1.0
         await manager.initialize()
@@ -330,9 +330,9 @@ class TestTerminalSessionRoutes:
         start_response = await client.post(url_for("system.terminal"), json={"command": "--help"})
         session_id = (await start_response.json())["session_id"]
 
-        await _wait_for_status(manager, session_id, "completed")
+        await _wait_for_completion(manager, session_id)
 
-        now += 3.0
+        clock.time.return_value += 3.0
 
         listed_response = await client.get(url_for("system.terminal.list"))
         listed_payload = await listed_response.json()
@@ -346,7 +346,7 @@ class TestTerminalSessionRoutes:
         persisted = await manager.get_session(session_id)
         assert persisted is not None
 
-        now += 19.0
+        clock.time.return_value += 19.0
 
         expired = await manager.get_session(session_id)
         assert expired is None
@@ -358,7 +358,7 @@ class TestTerminalSessionRoutes:
 
     @pytest.mark.asyncio
     async def test_list_orders_newest(
-        self, terminal_setup: tuple[Config, TerminalSessionManager, Encoder], test_client
+        self, terminal_setup: tuple[Config, TerminalSessionManager, Encoder], clock: Mock, test_client
     ) -> None:
         config, manager, encoder = terminal_setup
         await manager.initialize()
@@ -381,7 +381,7 @@ class TestTerminalSessionRoutes:
                 "created_at": 10.0,
                 "started_at": 11.0,
                 "finished_at": 20.0,
-                "expires_at": time.time() + 60,
+                "expires_at": clock.time.return_value + 60,
                 "exit_code": 0,
                 "last_sequence": 2,
             },
@@ -409,7 +409,7 @@ class TestTerminalSessionRoutes:
                 "created_at": 1.0,
                 "started_at": 2.0,
                 "finished_at": 3.0,
-                "expires_at": time.time() - 1,
+                "expires_at": clock.time.return_value - 1,
                 "exit_code": 1,
                 "last_sequence": 1,
             },
@@ -435,7 +435,6 @@ class TestTerminalSessionRoutes:
         test_client,
     ) -> None:
         config, manager, encoder = terminal_setup
-        manager._shutdown_timeout = 0.05
         await manager.initialize()
 
         proc = _TerminableProc()
@@ -453,7 +452,7 @@ class TestTerminalSessionRoutes:
         session_id = (await start_response.json())["session_id"]
 
         await asyncio.wait_for(proc.wait_started.wait(), timeout=1)
-        await manager.on_shutdown(cast(Any, None))
+        await asyncio.wait_for(manager.on_shutdown(cast(Any, None)), timeout=5)
 
         metadata = await manager.get_session(session_id)
         transcript = manager._read_transcript(session_id=session_id, since=0)
@@ -547,10 +546,9 @@ class TestTerminalSessionRoutes:
         start_response = await client.post(url_for("system.terminal"), json={"command": "--help"})
         session_id = (await start_response.json())["session_id"]
 
-        await _wait_for_active(manager)
+        await asyncio.wait_for(proc.wait_started.wait(), timeout=1)
         assert manager._active is not None
         active_task = manager._active.task
-        await asyncio.wait_for(proc.wait_started.wait(), timeout=1)
 
         cancel_response = await client.delete(url_for("system.terminal.cancel", session_id=session_id))
         cancel_payload = await cancel_response.json()
@@ -593,7 +591,7 @@ class TestTerminalSessionRoutes:
         start_response = await client.post(url_for("system.terminal"), json={"command": "--version"})
         session_id = (await start_response.json())["session_id"]
 
-        await _wait_for_status(manager, session_id, "completed")
+        await _wait_for_completion(manager, session_id)
 
         cancel_response = await client.delete(url_for("system.terminal.cancel", session_id=session_id))
 

@@ -558,6 +558,21 @@ async def test_player_routes(manager: service.PlayerManager, test_client, monkey
 
 
 @pytest.mark.asyncio
+async def test_missing_sidecar(manager: service.PlayerManager, tmp_path: Path) -> None:
+    missing = tmp_path / "video.ocr.srt"
+    remaining = tmp_path / "video.ja.ass"
+    missing.write_bytes(b"subtitle")
+    remaining.write_bytes(b"[Script Info]\n")
+    assert len(service.get_subtitle_tracks(tmp_path / "video.mkv")) == 2
+    missing.unlink()
+
+    player = await manager.open("one", "video.mkv")
+    assert list(player.resource.sidecars) == ["x0"]
+    assert player.resource.sidecars["x0"][0] == remaining
+    assert [track["lang"] for track in player.resource.subtitles.values()] == ["ja"]
+
+
+@pytest.mark.asyncio
 async def test_sidecar_delivery(manager: service.PlayerManager, test_client) -> None:
     root = Path(manager.config.download_path)
     sources = {

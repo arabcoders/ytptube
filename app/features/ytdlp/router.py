@@ -745,14 +745,6 @@ async def make_command(request: Request, config: Config, encoder: Encoder) -> Re
         Response: The response object with the merged fields and final yt-dlp CLI command string.
 
     """
-    if not config.console_enabled:
-        return api_error_response(
-            "Console is disabled.",
-            code="FEATURE_DISABLED",
-            status=web.HTTPForbidden.status_code,
-            params={"feature": "api.features.console"},
-        )
-
     data = (await request.json()) if request.body_exists else None
     if not data or not isinstance(data, dict):
         return api_error_response(
