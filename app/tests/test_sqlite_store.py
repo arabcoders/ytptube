@@ -160,6 +160,7 @@ async def test_toolbox_key_migration(tmp_path: Path, revision_store: SqliteStore
         )
         assert created.fetchone() == (10,)
 
+    await asyncio.wait_for(migrate.upgrade(database, directory), 10)
     config = Mock(config_path=str(tmp_path))
     keys: list[str] = []
     for _ in range(2):

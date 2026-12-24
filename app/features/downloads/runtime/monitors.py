@@ -3,50 +3,25 @@
 import asyncio
 import time
 from datetime import UTC, datetime, timedelta
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.features.downloads.items import Item, ItemDTO
+from app.features.presets.service import Presets
+from app.features.retries.service import Retries
 from app.library.ag_utils import ag
-from app.library.config import RetryRule
 from app.library.Events import Events
 from app.library.logging import get_logger
-from app.library.Utils import dt_delta, str_to_dt
+from app.library.Utils import calc_download_path, dt_delta, str_to_dt
 
+from .item_adder import get_ignored_conditions, ignore_download
 from .temp_manager import discard_temp, read_marker, temp_name
 
 if TYPE_CHECKING:
-    from app.library.config import Config
-
     from .core import Download
     from .queue_manager import DownloadQueue
 
 LOG = get_logger()
-
-RETRYABLE_ERRORS = (
-    RetryRule(pattern="http error 403"),
-    RetryRule(pattern="http error 410"),
-    RetryRule(pattern="http error 416"),
-    RetryRule(pattern="bytes read"),
-)
-
-
-def retry_delay(error: str | None, rules: tuple[RetryRule, ...], attempt: int, default: int) -> int | None:
-    if not error:
-        return None
-
-    text = error.casefold()
-    delay = None
-    for rule in rules:
-        pattern = rule.pattern
-        matches = pattern.casefold() in text if isinstance(pattern, str) else pattern.search(error) is not None
-        if not matches:
-            continue
-
-        seconds = rule.delays[min(attempt, len(rule.delays) - 1)] if rule.delays else default
-        delay = seconds if delay is None else max(delay, seconds)
-    return delay
 
 
 async def check_for_stale(queue: "DownloadQueue") -> None:
@@ -264,125 +239,117 @@ async def check_live(queue: "DownloadQueue") -> None:
             )
 
 
-def retry_cli(item: Item | ItemDTO, config: "Config") -> str:
-    attempt = item.extras.get("retry_attempt")
-    if not attempt or not config.retry_fresh or attempt != config.retry:
-        return item.cli
-
-    if item.get_ytdlp_opts().get_all().get("continuedl") is False:
-        return item.cli
-
-    return f"{item.cli}\n--no-continue".strip()
-
-
 async def check_retries(queue: "DownloadQueue") -> None:
-    """Requeue failed non-live downloads up to the configured retry limit."""
-    retry_limit: int = queue.config.retry
-    if retry_limit < 1 or queue.is_paused():
+    if queue.is_paused():
         return
-
-    rules = queue.config.retry_errors
-    common = (*RETRYABLE_ERRORS, *rules.get("global", ()))
-    scoped = {name: phrases for name, phrases in rules.items() if name != "global"}
-
-    items = await queue.done.get_many_by_status("error")
+    policy = await Retries.get_instance().policy()
+    if not policy.defaults.attempts or not policy.rules:
+        return
+    async with queue._retry_lock:
+        items = await queue.done.get_many_by_status("error")
     for id, item in items:
         if item.info.status != "error" or item.is_live:
             continue
 
-        retry_attempt = item.info.extras.get("retry_attempt", 0)
-        if not isinstance(retry_attempt, int) or not 0 <= retry_attempt < retry_limit:
+        info = item.info
+        decision = policy.for_item(info)
+        if decision.status != "eligible" or not decision.rule:
             continue
 
-        extractor = item.info.get_extractor() if scoped else None
-        applicable = common + scoped.get(extractor.casefold(), ()) if extractor else common
-        delay = retry_delay(item.info.error, applicable, retry_attempt, queue.config.retry_delay)
-        if delay is None:
-            continue
-
-        if delay:
-            failed_at = item.info.extras.get("retry_failed_at")
-            if not isinstance(failed_at, int | float):
-                failed_at = parsedate_to_datetime(item.info.datetime).replace(tzinfo=UTC).timestamp()
-            if time.time() < failed_at + delay:
+        metadata = {
+            **info.extras,
+            "id": info.id,
+            "title": info.title,
+            "description": info.description,
+            "url": info.url,
+            "webpage_url": info.url,
+            "original_url": info.url,
+            "is_live": item.is_live,
+        }
+        condition = await decision.condition(
+            info.get_extractor() or "", info.error or "", metadata, get_ignored_conditions(info.extras)
+        )
+        async with queue._retry_lock:
+            if queue.is_paused():
+                return
+            # A rejected manual retry can restore the same ID with a new cooldown.
+            if await queue.done.get_by_id(id) is not item:
+                continue
+            try:
+                removed = await queue.clear([id], remove_file=False)
+            except asyncio.CancelledError:
+                await restore_retries(queue, [item])
+                raise
+            except Exception:
+                LOG.exception("Failed to clear retry '%s'.", id, extra={"download_id": id})
+                await restore_retries(queue, [item])
+                continue
+            if removed.get(id) != "ok":
                 continue
 
-        retry_attempt += 1
-        item.info.extras.pop("retry_failed_at", None)
-        item.info.extras["retry_attempt"] = retry_attempt
-        cli = retry_cli(item.info, queue.config)
-        fresh = cli != item.info.cli
+        info.extras["retry_attempt"] = decision.attempt
+        context = {
+            "download_id": id,
+            "item_id": info.id,
+            "retry_attempt": decision.attempt,
+            "retry_limit": decision.limit,
+            "fresh": decision.fresh,
+            "retry_rule_id": decision.rule.id,
+            "condition_id": condition.id if condition else None,
+        }
         LOG.info(
             "Retrying failed download '%s' (%d/%d)%s.",
-            item.info.title,
-            retry_attempt,
-            retry_limit,
-            " from scratch" if fresh else "",
-            extra={
-                "download": {
-                    "download_id": id,
-                    "item_id": item.info.id,
-                    "title": item.info.title,
-                    "url": item.info.url,
-                    "preset": item.info.preset,
-                    "retry_attempt": retry_attempt,
-                    "retry_limit": retry_limit,
-                    "fresh": fresh,
-                }
-            },
+            info.title,
+            decision.attempt,
+            decision.limit,
+            " from scratch" if decision.fresh else "",
+            extra={"download": context},
         )
 
         try:
-            await queue.clear([id], remove_file=False)
-            result: dict[str, str] = await queue.add(
-                item=Item(
-                    url=item.info.url,
-                    preset=item.info.preset,
-                    folder=item.info.folder,
-                    cookies=item.info.cookies or "",
-                    template=item.info.template or "",
-                    cli=cli,
-                    extras=item.info.extras.copy(),
-                )
-            )
-            if "ok" != result.get("status"):
-                await queue.done.put(item)
-                LOG.error(
-                    "Failed to retry download '%s' from '%s'. %s",
-                    item.info.title,
-                    item.info.url,
-                    result.get("msg", "Failed to requeue download."),
-                    extra={
-                        "download": {
-                            "download_id": id,
-                            "item_id": item.info.id,
-                            "title": item.info.title,
-                            "url": item.info.url,
-                            "preset": item.info.preset,
-                            "retry_attempt": retry_attempt,
-                            "retry_limit": retry_limit,
-                        }
-                    },
-                )
-        except Exception as e:
-            await queue.done.put(item)
-            LOG.exception(
-                "Failed to retry download '%s' from '%s'.",
-                item.info.title,
-                item.info.url,
-                extra={
-                    "download": {
-                        "download_id": id,
-                        "item_id": item.info.id,
-                        "title": item.info.title,
-                        "url": item.info.url,
-                        "preset": item.info.preset,
-                        "retry_attempt": retry_attempt,
-                        "retry_limit": retry_limit,
-                        "exception_type": type(e).__name__,
-                    }
-                },
-            )
+            retry = info.retry_item()
+            retry.auto_start = True
+            if condition:
+                if condition.extras.get("ignore_download"):
+                    await ignore_download(queue, retry, metadata, condition)
+                    continue
+                if (name := condition.extras.get("set_preset")) and (preset := Presets.get_instance().get(name)):
+                    retry._retry.update(preset=preset.name, preset_cli=preset.cli, cookies=preset.cookies)
+                    if preset.folder:
+                        retry._retry["folder"] = preset.folder
+                        retry._retry["download_dir"] = calc_download_path(queue.config.download_path, preset.folder)
+                    if preset.template:
+                        retry._retry["template"] = preset.template
+                cookies = condition.extras.get("set_cookies")
+                if isinstance(cookies, str) and cookies.strip():
+                    retry._retry["cookies"] = cookies
+                if condition.cli:
+                    retry._retry["cli"] = condition.cli
+            if decision.fresh:
+                retry._retry["fresh"] = True
+            result = await queue.add(item=retry)
+            if "ok" == result.get("status"):
+                continue
+            LOG.error("Failed to requeue download '%s'.", id, extra={"download": context})
+        except asyncio.CancelledError:
+            await restore_retries(queue, [item])
+            raise
+        except Exception:
+            LOG.exception("Failed to retry download '%s'.", id, extra={"download": context})
+        await restore_retries(queue, [item])
+
+
+async def restore_retries(queue: "DownloadQueue", rejected: list["Download"]) -> None:
+    for item in rejected:
+        if item.info.status == "error":
+            item.info.extras["retry_failed_at"] = time.time()
+    for item in await queue.done.restore(rejected):
+        queue._notify.emit(
+            Events.ITEM_MOVED,
+            data={"to": "history", "preset": item.info.preset, "item": item.info},
+            title="Download History Update",
+            message=f"Restored '{item.info.title}' to history because it could not be queued.",
+        )
 
 
 async def delete_old_history(queue: "DownloadQueue") -> None:

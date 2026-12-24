@@ -59,9 +59,9 @@ class Download:
         """
         config: Config = Config.get_instance()
 
-        self.download_dir: str = info.download_dir or ""
+        self.download_dir: str = info._retry.get("download_dir") or info.download_dir or ""
         self.temp_dir: str | None = info.temp_dir
-        self.template: str | None = info.template
+        self.template: str | None = info._retry.get("template") or info.template
         self.template_chapter: str | None = info.template_chapter
         self.download_info_expires = int(config.download_info_expires)
         self.info: ItemDTO = info
@@ -151,12 +151,11 @@ class Download:
                 params["verbose"] = True
                 params["noprogress"] = False
 
-            if self.info.cookies:
+            if cookies := self.info._retry.get("cookies") or self.info.cookies:
                 try:
-                    cookie_file = (
-                        Path(self._temp_manager.temp_path or self.temp_dir or self.download_dir)
-                        / f"cookie_{self.info._id}.txt"
-                    )
+                    # Fresh downloads clear the partial files after extraction.
+                    folder = self._temp_manager.temp_path if params.get("continuedl") is not False else None
+                    cookie_file = Path(folder or self.temp_dir or self.download_dir) / f"cookie_{self.info._id}.txt"
                     self.logger.debug(
                         f"Creating cookie file for '{self.info.title}' at '{cookie_file}'.",
                         extra={
@@ -169,7 +168,7 @@ class Download:
                             }
                         },
                     )
-                    params["cookiefile"] = str(create_cookies_file(self.info.cookies, cookie_file))
+                    params["cookiefile"] = str(create_cookies_file(cookies, cookie_file))
                 except Exception as e:
                     err_msg: str = f"Failed to create cookie file for '{self.info.id}: {self.info.title}'. '{e!s}'."
                     self.logger.error(
@@ -240,7 +239,7 @@ class Download:
                             "url": self.info.url,
                             "preset": self.info.preset,
                             "has_cookies": bool(params.get("cookiefile")),
-                            "ytdlp_opts": params.copy(),
+                            "ytdlp_opts": {} if self.info._retry else params.copy(),
                         }
                     },
                 )
@@ -301,7 +300,7 @@ class Download:
                         "preset": self.info.preset,
                         "has_cookies": bool(params.get("cookiefile")),
                         "download_skipped": download_skipped,
-                        "ytdlp_opts": params.copy(),
+                        "ytdlp_opts": {} if self.info._retry else params.copy(),
                     }
                 },
             )

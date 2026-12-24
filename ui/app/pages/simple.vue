@@ -582,15 +582,21 @@
 
                                   <UBadge
                                     v-if="
-                                      item.extras?.retry_attempt && item.extras.retry_attempt > 1
+                                      item.retry ||
+                                      (item.extras?.retry_attempt && item.extras.retry_attempt > 1)
                                     "
+                                    class="min-w-0 whitespace-normal wrap-anywhere"
                                     color="warning"
                                     variant="soft"
                                     size="sm"
                                     icon="i-lucide-rotate-cw"
                                   >
                                     {{
-                                      t('common.retryCount', { count: item.extras.retry_attempt })
+                                      item.retry
+                                        ? retryLabel(item.retry)
+                                        : t('common.retryCount', {
+                                            count: item.extras?.retry_attempt,
+                                          })
                                     }}
                                   </UBadge>
 
@@ -611,11 +617,21 @@
 
                                   <UTooltip
                                     v-if="getRetryAt(item)"
-                                    :text="formatDateTime(getRetryAt(item), locale)"
+                                    :text="
+                                      formatDateTime(getRetryAt(item), locale, { seconds: true })
+                                    "
                                   >
                                     <span
                                       class="inline-flex items-center gap-1.5 rounded-full border border-default px-2 py-0.5 text-toned"
                                     >
+                                      <template v-if="item.retry">
+                                        <UIcon
+                                          name="i-lucide-calendar"
+                                          class="size-3.5 shrink-0"
+                                          aria-hidden="true"
+                                        />
+                                        {{ t('history.earliestRetry') }}
+                                      </template>
                                       <time
                                         :datetime="getRetryAt(item)"
                                         v-rtime="getRetryAt(item)"
@@ -626,7 +642,9 @@
                                 </div>
                               </div>
 
-                              <p class="line-clamp-3 text-xs leading-5 text-toned wrap-break-word">
+                              <p
+                                class="line-clamp-3 select-text text-xs leading-5 text-toned wrap-break-word"
+                              >
                                 <template v-if="item.error || showMessage(item)">
                                   <template v-if="item.error">
                                     <span class="text-error">{{ item.error }}</span>
@@ -657,7 +675,29 @@
                                 </UButton>
 
                                 <UButton
-                                  v-if="!item.filename"
+                                  v-if="item.retry"
+                                  color="neutral"
+                                  variant="soft"
+                                  size="xs"
+                                  icon="i-lucide-plus"
+                                  @click="createRule(item)"
+                                >
+                                  {{ t('retries.create') }}
+                                </UButton>
+
+                                <UButton
+                                  v-if="item.status === 'error'"
+                                  color="neutral"
+                                  variant="soft"
+                                  size="xs"
+                                  icon="i-lucide-rotate-cw"
+                                  @click="retryItem(item)"
+                                >
+                                  {{ t('common.retry') }}
+                                </UButton>
+
+                                <UButton
+                                  v-else-if="!item.filename"
                                   color="neutral"
                                   variant="soft"
                                   size="xs"
@@ -787,6 +827,7 @@ import { useDialog } from '~/composables/useDialog';
 import { useDirtyCloseGuard } from '~/composables/useDirtyCloseGuard';
 import { downloadTitleTooltip, useDownloadTitle } from '~/composables/useDownloadTitle';
 import { useHistoryState } from '~/composables/useHistoryState';
+import { useRetries } from '~/composables/useRetries';
 import { useMediaQuery } from '~/composables/useMediaQuery';
 import { usePresetOptions } from '~/composables/usePresetOptions';
 import { useNotification } from '~/composables/useNotification';
@@ -935,8 +976,11 @@ const {
   load,
   reload,
   remove,
-  moveHandler,
+  retryLabel,
+  reset,
+  retryItem: retryHistoryItem,
 } = useHistoryState();
+const { createRule } = useRetries();
 
 const embedUrl = ref('');
 const videoItem = ref<StoreItem | null>(null);
@@ -981,7 +1025,9 @@ const historyTitle = computed(() =>
 );
 const historyEntries = computed<StoreItem[]>(() => historyItems.value);
 const hasAnyItems = computed(() => queueItems.value.length > 0 || historyEntries.value.length > 0);
-const showSections = computed(() => hasAnyItems.value || historyIsLoading.value);
+const showSections = computed(
+  () => hasAnyItems.value || historyIsLoading.value || !socketStore.isConnected,
+);
 const isFormDisabled = computed(() => addInProgress.value);
 const lightsOut = computed(() => Boolean(videoItem.value && playingNow.value));
 const formContainerClass = computed(() => {
@@ -1488,6 +1534,11 @@ const getDownloadName = (item: StoreItem): string => {
   return segments[segments.length - 1] || t('common.download');
 };
 
+const retryItem = async (item: StoreItem): Promise<void> => {
+  await retryHistoryItem(item);
+  if (!socketStore.isConnected) await refreshQueue();
+};
+
 const requeueItem = async (item: StoreItem): Promise<void> => {
   if (!item.url) {
     toast.error(t('simple.abilityRequeue'));
@@ -1519,8 +1570,6 @@ const deleteHistoryItem = async (item: StoreItem): Promise<void> => {
   toast.info(t('simple.removedFromHistory'));
 };
 
-const handleHistoryItemMoved = moveHandler(() => historyInitialized.value);
-
 const showMessage = (item: StoreItem): boolean => {
   if (!item?.msg || item.msg === item?.error) {
     return false;
@@ -1531,7 +1580,6 @@ const showMessage = (item: StoreItem): boolean => {
 
 const init = async (): Promise<void> => {
   historyInitialized.value = true;
-  socketStore.on('item_moved', handleHistoryItemMoved);
   await Promise.allSettled([
     refreshQueue(),
     load(1, { order: 'DESC', perPage: configStore.app.default_pagination }),
@@ -1543,7 +1591,7 @@ const init = async (): Promise<void> => {
 };
 
 onBeforeUnmount(() => {
-  socketStore.off('item_moved', handleHistoryItemMoved);
+  reset();
   stopAutoRefresh();
 });
 

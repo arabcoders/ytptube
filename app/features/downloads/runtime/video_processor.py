@@ -178,13 +178,14 @@ async def add_video(queue: "DownloadQueue", entry: dict, item: "Item", logs: lis
         live_in=live_in or item.extras.get("live_in", None),
         options=options,
         cli=item.cli,
+        _retry=item._retry,
         auto_start=item.auto_start,
         force_start=item.force_start,
         extras=merge_dict(item.extras, get_extras(entry)),
     )
 
     try:
-        dl.filename_preview = _preview_filename(dl.template, {**dl.extras, **entry})
+        dl.filename_preview = _preview_filename(dl._retry.get("template") or dl.template, {**dl.extras, **entry})
         _reextract: bool = bool(
             entry.get("_type") == "url_transparent"
             or entry.get(REEXTRACT_INFO_KEY)

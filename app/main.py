@@ -26,6 +26,7 @@ from app.features.downloads.repository import DownloadsRepository
 from app.features.downloads.runtime.queue_manager import DownloadQueue
 from app.features.notifications.service import Notifications
 from app.features.presets.deps import get_presets_repo
+from app.features.retries.service import Retries
 from app.features.streaming.service import PlayerManager
 from app.features.tasks.definitions.deps import get_task_definitions_repo
 from app.features.tasks.service import Tasks
@@ -148,6 +149,7 @@ class Main:
         Tasks.get_instance().attach(self._app)
         Notifications.get_instance().attach(self._app)
         Conditions.get_instance().attach(self._app)
+        Retries.get_instance().attach(self._app)
         DLFields.get_instance().attach(self._app)
         get_task_definitions_repo().attach(self._app)
         ExtractorPool.get_instance().attach(self._app)

@@ -67,6 +67,7 @@
     "errorTitle": "Une erreur est survenue"
   },
   "common": {
+    "duplicate": "Dupliquer",
     "operation": "Opération",
     "failed": "Échec",
     "interrupted": "Interrompu",
@@ -950,6 +951,8 @@
   },
   "history": {
     "description": "Demandes de téléchargement précédentes.",
+    "retryAttempts": "Relances effectuées : {used}/{limit}",
+    "earliestRetry": "Prochaine relance au plus tôt",
     "sizeStarts": "Taille/Départs",
     "downloadSkipped": "Téléchargement ignoré",
     "premiered": "Avant-première",
@@ -1089,6 +1092,11 @@
     "associatedOption": "Option associée"
   },
   "conditions": {
+    "retryHelp": "Si vous sélectionnez des règles, cette condition s’applique uniquement aux nouvelles tentatives automatiques de ces règles.",
+    "missingRule": "La règle de nouvelle tentative {id} est indisponible.",
+    "invalidLinks": "Les données à importer doivent indiquer les noms des règles de nouvelle tentative.",
+    "mapRule": "Sélectionnez une règle pour remplacer « {name} »",
+    "retryTest": "L’URL est facultative car ce test utilise uniquement les données de l’exemple et ne consulte jamais l’URL.",
     "description": "Exécuter un filtre de correspondance personnalisé yt-dlp sur les informations renvoyées et appliquer des options.",
     "condition": "Condition",
     "extras": "Extras",
@@ -1097,6 +1105,37 @@
     "info3": "Par exemple, je suis une chaîne spécifique qui bloque parfois l'accès à certaines vidéos par région. En utilisant le filtre suivant, je peux le contourner <code>availability = 'needs_auth' &amp; channel_id = 'channel_id'</code>, et définir un proxy pour cette vidéo spécifique, tout en laissant les autres vidéos être téléchargées normalement.",
     "info4": "Les données sur lesquelles le filtre est appliqué sont les mêmes que celles renvoyées par yt-dlp. Cliquez simplement sur le bouton d'information et vérifiez les données pour créer votre filtre. Vous obtiendrez un retour instantané si le filtre correspond ou non.",
     "priorityPlaceholder": "0 (plus élevé = en premier)"
+  },
+  "retries": {
+    "title": "Règles de nouvelle tentative",
+    "description": "Choisissez les erreurs de téléchargement qui déclenchent une nouvelle tentative automatique et le délai à respecter.",
+    "defaults": "Valeurs globales par défaut",
+    "locked": "Verrouillé par {variable}",
+    "saved": "Valeurs par défaut enregistrées.",
+    "attempts": "Nombre maximal de nouvelles tentatives",
+    "globalHelp": "0 désactive les nouvelles tentatives automatiques pour toutes les règles.",
+    "delay": "Délai",
+    "fresh": "Repartir de zéro à la dernière tentative",
+    "freshAttempt": "Repartir de zéro pour cette tentative",
+    "rule": "Règle de nouvelle tentative",
+    "create": "Créer une règle de nouvelle tentative",
+    "linked": "Avant de supprimer cette règle, supprimez ou remplacez les liens vers elle dans les conditions suivantes : {names}.",
+    "regex": "Expression régulière",
+    "pattern": "Motif d’erreur",
+    "patternHelp": "Retirez les informations sensibles avant d’enregistrer le motif.",
+    "attemptsHelp": "Laissez le champ vide pour la valeur par défaut ou saisissez 0 pour désactiver les nouvelles tentatives pour cette règle.",
+    "repeat": "Séparez les délais par des virgules. Le dernier délai se répète.",
+    "precedence": "La priorité la plus élevée l’emporte. En cas d’égalité, le délai le plus long pour cette tentative prévaut, puis le plus petit identifiant de règle.",
+    "testDraft": "Tester le brouillon avec les règles enregistrées",
+    "attempt": "Numéro de la nouvelle tentative",
+    "draft": "Brouillon",
+    "status": {
+      "waiting": "En attente de relance automatique",
+      "eligible": "Relance automatique possible",
+      "disabled": "Nouvelles tentatives automatiques désactivées",
+      "unmatched": "Aucune règle ne correspond à cette erreur",
+      "exhausted": "Nombre maximal de nouvelles tentatives atteint"
+    }
   },
   "notificationsPage": {
     "description": "Envoyer des notifications à vos webhooks en fonction d'événements ou de préréglages spécifiés.",

@@ -8,6 +8,8 @@
           String(form.filter).trim() ||
           String(form.cli).trim() ||
           String(form.description).trim() ||
+          form.retry_rules.length ||
+          missing.length ||
           Object.keys(form.extras).length ||
           form.priority !== 0 ||
           !form.enabled ||
@@ -105,6 +107,52 @@
           variant="outline"
           color="neutral"
           class="w-full"
+        />
+      </UFormField>
+
+      <UFormField
+        class="w-full sm:col-span-3"
+        :label="t('retries.title')"
+        :help="t('conditions.retryHelp')"
+      >
+        <template #hint>
+          <button
+            v-if="form.retry_rules.length"
+            type="button"
+            class="font-medium text-primary hover:underline"
+            :disabled="addInProgress"
+            @click="form.retry_rules = []"
+          >
+            {{ t('common.clearSelection') }}
+          </button>
+        </template>
+        <USelectMenu
+          v-model="form.retry_rules"
+          icon="i-lucide-repeat"
+          :items="ruleOptions"
+          value-key="value"
+          multiple
+          :placeholder="t('common.selectOption')"
+          :disabled="addInProgress"
+          class="w-full"
+          size="lg"
+        />
+      </UFormField>
+      <UFormField
+        v-for="(mapping, index) in missing"
+        :key="index"
+        class="w-full sm:col-span-3"
+        :label="t('conditions.mapRule', { name: mapping.name })"
+      >
+        <USelect
+          v-model="mapping.id"
+          icon="i-lucide-repeat"
+          :items="ruleOptions"
+          value-key="value"
+          :placeholder="t('common.selectOption')"
+          :disabled="addInProgress"
+          class="w-full"
+          size="lg"
         />
       </UFormField>
     </div>
@@ -334,8 +382,74 @@
       @update:open="handleTestOpen"
     >
       <template #body>
-        <form id="conditionTestForm" autocomplete="off" class="space-y-5" @submit.prevent="runTest">
+        <form
+          id="conditionTestForm"
+          autocomplete="off"
+          class="space-y-5"
+          @submit.stop.prevent="runTest"
+        >
           <FormSubmitError :message="testAction.message.value" @dismiss="testAction.clear" />
+          <fieldset
+            v-if="retryOnly"
+            class="grid gap-4 sm:grid-cols-2"
+            :disabled="testData.in_progress"
+          >
+            <UFormField :label="t('retries.rule')" hint="retry_rule">
+              <USelect
+                v-model="sample.retry_rule"
+                :items="sampleRules"
+                icon="i-lucide-repeat"
+                size="lg"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('common.extractor')" hint="extractor">
+              <UInput
+                v-model="sample.extractor"
+                icon="i-lucide-globe"
+                size="lg"
+                class="w-full"
+                dir="ltr"
+              />
+            </UFormField>
+            <UFormField :label="t('retries.attempt')" hint="retry_attempt">
+              <UInput
+                v-model.number="sample.retry_attempt"
+                icon="i-lucide-hash"
+                type="number"
+                min="1"
+                required
+                size="lg"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('retries.attempts')" hint="retry_limit">
+              <UInput
+                v-model.number="sample.retry_limit"
+                icon="i-lucide-repeat"
+                type="number"
+                min="0"
+                required
+                size="lg"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField hint="retry_error" class="sm:col-span-2">
+              <template #label>
+                <div class="flex flex-wrap items-center gap-2">
+                  <UIcon name="i-lucide-circle-alert" class="size-4 text-toned" />
+                  <span class="font-semibold text-default">{{ t('common.error') }}</span>
+                </div>
+              </template>
+              <UTextarea
+                v-model="sample.retry_error"
+                size="lg"
+                class="w-full"
+                :rows="2"
+                dir="ltr"
+              />
+            </UFormField>
+          </fieldset>
           <UFormField>
             <template #label>
               <div class="flex flex-wrap items-center gap-2">
@@ -345,7 +459,7 @@
             </template>
 
             <template #description>
-              <span>{{ t('common.testUrlDesc') }}</span>
+              <span>{{ retryOnly ? t('conditions.retryTest') : t('common.testUrlDesc') }}</span>
             </template>
 
             <UInput
@@ -360,7 +474,7 @@
             />
           </UFormField>
 
-          <UFormField :description="t('common.testFilterDesc')">
+          <UFormField :description="retryOnly ? undefined : t('common.testFilterDesc')">
             <template #label>
               <div class="flex flex-wrap items-center gap-2">
                 <UIcon name="i-lucide-filter" class="size-4 text-toned" />
@@ -455,9 +569,16 @@
 <script setup lang="ts">
 import TextareaAutocomplete from '~/components/TextareaAutocomplete.vue';
 import { useConfirm } from '~/composables/useConfirm';
+import { useConditions } from '~/composables/useConditions';
 import type { ImportedItem } from '~/types';
 import type { AutoCompleteOptions } from '~/types/autocomplete';
-import type { Condition, ConditionTestResponse } from '~/types/conditions';
+import type {
+  Condition,
+  ConditionTestResponse,
+  PortableCondition,
+  RuleMapping,
+} from '~/types/conditions';
+import type { RetryRule } from '~/types/retries';
 import { match_str } from '~/utils/ytdlp';
 
 const { t } = useI18n();
@@ -470,13 +591,43 @@ const emitter = defineEmits<{
 const props = defineProps<{
   reference?: number | null;
   item: Condition;
+  rules: RetryRule[];
   addInProgress?: boolean;
 }>();
 
 const box = useConfirm();
 const config = useYtpConfig();
+const conditions = useConditions();
 
-const form = reactive<Condition>(normalizeCondition(props.item));
+const form = reactive(normalizeCondition(props.item));
+const missing = ref<RuleMapping[]>([]);
+const ruleOptions = computed(() =>
+  props.rules.map((rule) => ({
+    label: rule.enabled ? rule.name : `${rule.name} (${t('common.disabled')})`,
+    value: rule.id,
+  })),
+);
+const linkedIds = computed(() => [
+  ...new Set([...form.retry_rules, ...missing.value.flatMap(({ id }) => (id ? [id] : []))]),
+]);
+const retryOnly = computed(() => form.retry_rules.length > 0 || missing.value.length > 0);
+const sampleRules = computed(() =>
+  props.rules.filter((rule) => linkedIds.value.includes(rule.id)).map((rule) => rule.name),
+);
+const sample = reactive({
+  retry_rule: '',
+  extractor: '',
+  retry_attempt: 1,
+  retry_limit: 1,
+  retry_error: '',
+});
+watch(
+  sampleRules,
+  (names) => {
+    if (!names.includes(sample.retry_rule)) sample.retry_rule = names[0] ?? '';
+  },
+  { immediate: true },
+);
 const action = useFormSubmit();
 const testAction = useFormSubmit();
 const importString = ref('');
@@ -502,6 +653,7 @@ const ytDlpOpt = ref<AutoCompleteOptions>([]);
 const dirtySource = computed(() => ({
   reference: props.reference ?? null,
   form: normalizeCondition(form),
+  missing: missing.value,
   importString: importString.value,
   newExtraKey: newExtraKey.value,
   newExtraValue: newExtraValue.value,
@@ -514,6 +666,7 @@ watch(
     action.clear();
     testAction.clear();
     Object.assign(form, normalizeCondition(value));
+    missing.value = [];
 
     importString.value = '';
     newExtraKey.value = '';
@@ -544,32 +697,28 @@ watch(
 watch(
   () => form.filter,
   () => {
-    testData.value.changed = true;
+    if (retryOnly.value) testData.value.data = { status: null, data: {} };
+    else testData.value.changed = true;
   },
 );
 
-function normalizeCondition(value?: Partial<Condition> | null): Condition {
+watch([sample, retryOnly, () => testData.value.url], () => {
+  testData.value.data = { status: null, data: {} };
+});
+
+function normalizeCondition(value?: Partial<Condition> | null) {
   const item = JSON.parse(JSON.stringify(value || {})) as Partial<Condition>;
-  const normalized: Partial<Condition> = {
-    ...item,
-    extras: item.extras ? { ...item.extras } : {},
+  return {
+    id: item.id,
+    name: item.name ?? '',
+    filter: item.filter ?? '',
+    cli: item.cli ?? '',
+    extras: item.extras ?? {},
     enabled: item.enabled ?? true,
     priority: item.priority ?? 0,
     description: item.description ?? '',
+    retry_rules: [...(item.retry_rules ?? [])],
   };
-
-  return Object.assign(
-    {
-      name: '',
-      filter: '',
-      cli: '',
-      extras: {},
-      enabled: true,
-      priority: 0,
-      description: '',
-    },
-    normalized,
-  ) as Condition;
 }
 
 const extrasEntries = computed(() => Object.entries(form.extras || {}));
@@ -597,6 +746,12 @@ const extraOptionItems = computed(() => [
   },
 ]);
 const formError = computed(() => {
+  const unresolved = missing.value.find((mapping) => mapping.id === undefined);
+  if (unresolved) return t('conditions.mapRule', { name: unresolved.name });
+  for (const id of linkedIds.value) {
+    if (!props.rules.some((rule) => rule.id === id)) return t('conditions.missingRule', { id });
+  }
+
   if (!newExtraKey.value.trim() && newExtraValue.value.trim()) {
     return t('common.bothKeyValueRequired');
   }
@@ -656,6 +811,7 @@ const checkInfo = async (): Promise<void> => {
   }
 
   const copy: Condition = JSON.parse(JSON.stringify(form));
+  copy.retry_rules = linkedIds.value;
 
   for (const key in copy) {
     if ('string' !== typeof copy[key as keyof Condition]) {
@@ -680,37 +836,35 @@ const convertOptions = async (args: string): Promise<Record<string, unknown> | n
 
 const runTest = async (): Promise<void> => {
   testAction.clear();
-  if (!testData.value.url) {
+  if (retryOnly.value && !sample.retry_rule) {
+    testAction.setError(new Error(t('errors.REQUIRED', { field: t('retries.rule') })));
+    return;
+  }
+  if (!retryOnly.value && !testData.value.url) {
     testAction.setError(new Error(t('common.urlRequiredForTest')));
     return;
   }
 
   try {
-    new URL(testData.value.url);
+    if (testData.value.url) new URL(testData.value.url);
   } catch {
     testAction.setError(new Error(t('common.invalidUrl')));
     return;
   }
 
   testData.value.in_progress = true;
-  testData.value.data.status = false;
+  testData.value.data = { status: null, data: {} };
 
-  try {
-    const response = await request('/api/conditions/test', {
-      method: 'POST',
-      body: JSON.stringify({ url: testData.value.url, condition: form.filter }),
-    });
-
-    await ensure_api_success(response);
-    const json = await response.json();
-
-    testData.value.data = json as ConditionTestResponse;
+  const response = await conditions.testCondition({
+    url: testData.value.url,
+    condition: form.filter,
+    ...(retryOnly.value ? sample : {}),
+  });
+  testData.value.in_progress = false;
+  if (response) {
+    testData.value.data = response;
     testData.value.changed = false;
-  } catch (error) {
-    testAction.setError(error);
-  } finally {
-    testData.value.in_progress = false;
-  }
+  } else testAction.setError(new Error(conditions.lastError.value ?? t('common.unknownError')));
 };
 
 const handleTestOpen = (open: boolean): void => {
@@ -734,9 +888,9 @@ const importItem = async (): Promise<void> => {
 
   importInProgress.value = true;
   try {
-    const item = decode(value) as Condition & ImportedItem;
+    const item = decode(value) as PortableCondition & ImportedItem;
 
-    if (!item._type || item._type !== 'condition') {
+    if (item._type !== 'condition' && item._type !== 'retry_condition') {
       action.setError(
         new Error(
           t('common.validationInvalidImport', {
@@ -749,13 +903,15 @@ const importItem = async (): Promise<void> => {
     }
 
     if (
-      (form.filter || form.cli || Object.keys(form.extras).length > 0) &&
+      (form.filter || form.cli || retryOnly.value || Object.keys(form.extras).length > 0) &&
       !(await box.confirm(t('common.overwriteFormDesc')))
     ) {
       return;
     }
 
-    Object.assign(form, normalizeCondition(item));
+    const imported = conditions.importCondition(item, props.rules);
+    Object.assign(form, normalizeCondition(imported.item));
+    missing.value = imported.missing;
     importString.value = '';
     action.clear();
   } catch (error) {

@@ -117,6 +117,16 @@ This document describes the available endpoints and their usage. All endpoints r
     - [PATCH /api/dl\_fields/{id}](#patch-apidl_fieldsid)
     - [PUT /api/dl\_fields/{id}](#put-apidl_fieldsid)
     - [DELETE /api/dl\_fields/{id}](#delete-apidl_fieldsid)
+    - [GET /api/settings/](#get-apisettings)
+    - [GET /api/settings/{group}](#get-apisettingsgroup)
+    - [PATCH /api/settings/{group}](#patch-apisettingsgroup)
+    - [GET /api/retries/](#get-apiretries)
+    - [POST /api/retries/](#post-apiretries)
+    - [POST /api/retries/test](#post-apiretriestest)
+    - [GET /api/retries/{id}](#get-apiretriesid)
+    - [PATCH /api/retries/{id}](#patch-apiretriesid)
+    - [PUT /api/retries/{id}](#put-apiretriesid)
+    - [DELETE /api/retries/{id}](#delete-apiretriesid)
     - [GET /api/conditions/](#get-apiconditions)
     - [POST /api/conditions/](#post-apiconditions)
     - [POST /api/conditions/test](#post-apiconditionstest)
@@ -1113,12 +1123,13 @@ or an error:
 **Response (when `type=queue` or `type=done`)** - Paginated format:
 ```json
 {
+  "type": "done",
   "pagination": {
     "page": 1,
     "per_page": 50,
-    "total": 1234,
-    "total_pages": 25,
-    "has_next": true,
+    "total": 1,
+    "total_pages": 1,
+    "has_next": false,
     "has_prev": false
   },
   "items": [
@@ -1126,10 +1137,18 @@ or an error:
       "id": "abc123",
       "url": "https://example.com/video",
       "title": "Video Title",
-      "status": "finished",
-      ...
-    },
-    ...
+      "status": "error",
+      "extractor": "example",
+      "retry": {
+        "rule": { "id": 5, "name": "Temporary server error" },
+        "status": "waiting",
+        "attempt": 2,
+        "limit": 3,
+        "delay": 300,
+        "fresh": false,
+        "retry_at": "2026-12-24T11:05:00+00:00"
+      }
+    }
   ]
 }
 ```
@@ -1148,6 +1167,9 @@ or an error:
 - The `type=all` behavior is considered legacy and will be removed in future versions
 - For large datasets, use paginated requests (`type=queue` or `type=done`) for better performance
 - The `items` array contains ItemDTO objects serialized to JSON
+- Failed non-live items in `type=done` include `extractor` and `retry` in list, detail and update responses.
+- `retry.status`: `disabled`, `unmatched`, `exhausted`, `waiting` or `eligible`.
+- `extractor`, `retry.rule` and `retry.retry_at` (UTC) can be `null`.
 
 **Examples**:
 ```bash
@@ -3448,26 +3470,82 @@ Binary image data with appropriate headers
 
 ---
 
-### GET /api/conditions/
-**Purpose**: Retrieve download conditions with pagination.
+### GET /api/settings/
+**Purpose**: Retrieve all settings groups.
+
+**Response**:
+```json
+{
+  "retries": {
+    "values": { "attempts": 3, "delay": 60, "fresh": false },
+    "sources": { "attempts": "environment", "delay": "database", "fresh": "default" }
+  }
+}
+```
+
+---
+
+### GET /api/settings/{group}
+**Purpose**: Retrieve a settings group.
+
+**Path Parameter**:
+- `group`: `retries`.
+
+**Response**: Settings group object from [GET /api/settings/](#get-apisettings).
+
+**Error Responses**:
+- `404 Not Found` - Settings group not found.
+
+---
+
+### PATCH /api/settings/{group}
+**Purpose**: Partially update a settings group.
+
+**Path Parameter**:
+- `group`: `retries`.
+
+**Body**:
+```json
+{ "delay": 300, "fresh": true }
+```
+
+**Body Parameters**:
+- `attempts` (nonnegative integer, optional): Default: `0`.
+- `delay` (nonnegative integer, optional): Seconds. Default: `0`.
+- `fresh` (boolean, optional): Default: `false`.
+
+**Response**: Updated settings group.
+
+**Error Responses**:
+- `400 Bad Request` - Invalid value, unknown field or field with source `environment`.
+- `404 Not Found` - Settings group not found.
+
+---
+
+### GET /api/retries/
+**Purpose**: Retrieve retry rules with pagination.
 
 **Query Parameters**:
 - `page` (optional): Page number (1-indexed). Default: `1`.
-- `per_page` (optional): Items per page. Default: `config.default_pagination`.
+- `per_page` (optional): Items per page, `1` to `1000`. Default: `config.default_pagination`, halved if above `50`.
 
 **Response**:
 ```json
 {
   "items": [
     {
-      "id": 1,
-      "name": "condition_name",
-      "filter": "...",
-      "cli": "...",
-      "extras": {},
-      "enabled": true,
+      "id": 5,
+      "name": "Temporary server error",
+      "description": "",
+      "extractor": "",
+      "pattern": "HTTP Error 50[234]",
+      "regex": true,
+      "delays": [60, 300, 900],
+      "attempts": null,
+      "fresh": null,
       "priority": 0,
-      "description": "What this condition does"
+      "enabled": true,
+      "conditions": [{ "id": 2, "name": "Fallback" }]
     }
   ],
   "pagination": {
@@ -3481,12 +3559,197 @@ Binary image data with appropriate headers
 }
 ```
 
+---
+
+### POST /api/retries/
+**Purpose**: Create a new retry rule.
+
+**Body**:
+```json
+{
+  "name": "Temporary server error",
+  "pattern": "HTTP Error 50[234]",
+  "regex": true,
+  "delays": [60, 300, 900]
+}
+```
+
+**Body Parameters**:
+- `name` (string, required): Unique, nonblank name.
+- `pattern` (string, required): Nonblank text or a valid regular expression when `regex` is `true`.
+- `description`, `extractor` (string, optional): Default: `""`.
+- `regex` (boolean, optional): Default: `false`.
+- `delays` (array of nonnegative integers, optional): Seconds. Default: `[]`.
+- `attempts` (nonnegative integer or `null`, optional): Default: `null`.
+- `fresh` (boolean or `null`, optional): Default: `null`.
+- `priority` (integer, optional): Default: `0`.
+- `enabled` (boolean, optional): Default: `true`.
+
+**Response**: Created retry rule object.
+
+**Error Responses**:
+- `400 Bad Request` - Invalid request body or validation error:
+  ```json
+  {
+    "error": "Invalid retry request.",
+    "code": "VALIDATION_FAILED",
+    "detail": [{ "loc": ["pattern"], "msg": "Value error, Invalid regular expression.", "type": "value_error" }]
+  }
+  ```
+- `409 Conflict` - Retry rule name already exists.
+
+---
+
+### POST /api/retries/test
+**Purpose**: Test saved rules or a draft against an error.
+
+**Body**:
+```json
+{
+  "extractor": "example",
+  "error": "HTTP Error 503",
+  "attempt": 2,
+  "rule": { "id": 5, "name": "Temporary server error", "pattern": "HTTP Error 503", "delays": [60, 300] }
+}
+```
+
+**Body Parameters**:
+- `error` (string, required): Nonempty error message.
+- `extractor` (string, optional): Default: `""`.
+- `attempt` (positive integer, optional): Default: `1`.
+- `rule` (object or `null`, optional): [Retry rule](#post-apiretries) with optional `id`. Default: `null`.
+
+**Response**:
+```json
+{
+  "rule": { "id": 5, "name": "Temporary server error" },
+  "condition": { "id": 2, "name": "Fallback" },
+  "priority": 0,
+  "status": "eligible",
+  "attempt": 2,
+  "limit": 3,
+  "delay": 300,
+  "fresh": false,
+  "retry_at": null
+}
+```
+
 **Notes**:
-- Conditions are evaluated in priority order (higher priority first).
-- Priority defaults to 0 when not specified.
-- IDs are integer values generated by the database.
-- The `extras.set_preset` value can select an existing preset when the condition matches.
-- The `extras.set_cookies` value can override that preset with Netscape-format cookie file contents.
+- `status`: `disabled`, `unmatched`, `exhausted` or `eligible`.
+- `rule`, `rule.id` and `condition` can be `null`.
+
+**Error Responses**:
+- `400 Bad Request` - Invalid sample or draft.
+
+---
+
+### GET /api/retries/{id}
+**Purpose**: Retrieve a retry rule by ID.
+
+**Path Parameter**:
+- `id`: Retry rule ID.
+
+**Response**: Retry rule object.
+
+**Error Responses**:
+- `404 Not Found` - Retry rule not found:
+  ```json
+  { "error": "Retry rule not found.", "code": "NOT_FOUND" }
+  ```
+
+---
+
+### PATCH /api/retries/{id}
+**Purpose**: Partially update a retry rule.
+
+**Path Parameter**:
+- `id`: Retry rule ID.
+
+**Body**:
+```json
+{ "enabled": false, "priority": 10 }
+```
+
+**Response**: Updated retry rule object.
+
+**Error Responses**:
+- `400 Bad Request` - Invalid request body or validation error.
+- `404 Not Found` - Retry rule not found.
+- `409 Conflict` - Retry rule name already exists.
+
+---
+
+### PUT /api/retries/{id}
+**Purpose**: Replace a retry rule.
+
+**Path Parameter**:
+- `id`: Retry rule ID.
+
+**Body**: Full retry rule object. See [POST /api/retries/](#post-apiretries).
+
+**Response**: Updated retry rule object.
+
+**Error Responses**:
+- `400 Bad Request` - Invalid request body or validation error.
+- `404 Not Found` - Retry rule not found.
+- `409 Conflict` - Retry rule name already exists.
+
+---
+
+### DELETE /api/retries/{id}
+**Purpose**: Delete a retry rule by ID.
+
+**Path Parameter**:
+- `id`: Retry rule ID.
+
+**Response**: Deleted retry rule object.
+
+**Error Responses**:
+- `404 Not Found` - Retry rule not found.
+- `409 Conflict` - Retry rule in use:
+  ```json
+  {
+    "error": "Unlink or reassign the conditions before deleting this rule.",
+    "code": "CONFLICT",
+    "conditions": [{ "id": 2, "name": "Fallback" }]
+  }
+  ```
+
+---
+
+### GET /api/conditions/
+**Purpose**: Retrieve download conditions with pagination.
+
+**Query Parameters**:
+- `page` (optional): Page number (1-indexed). Default: `1`.
+- `per_page` (optional): Items per page. Default: `config.default_pagination`.
+
+**Response**:
+```json
+{
+  "items": [
+    {
+      "id": 2,
+      "name": "Fallback",
+      "filter": "retry_attempt = 2",
+      "retry_rules": [5],
+      "cli": "--socket-timeout 30",
+      "extras": {},
+      "enabled": true,
+      "priority": 10,
+      "description": ""
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "per_page": 50,
+    "total": 1,
+    "total_pages": 1,
+    "has_next": false,
+    "has_prev": false
+  }
+}
+```
 
 ---
 
@@ -3499,6 +3762,7 @@ Binary image data with appropriate headers
   "name": "Use proxy for region locked content",
   "filter": "availability = 'needs_auth' & channel_id = 'channel_id'",
   "cli": "--proxy http://myproxy.com:8080",
+  "retry_rules": [],
   "extras": {},
   "enabled": true,
   "priority": 10,
@@ -3506,28 +3770,61 @@ Binary image data with appropriate headers
 }
 ```
 
+**Body Parameters**:
+- `priority` (nonnegative integer, optional): Default: `0`.
+- `extras.set_preset` (string, optional): Existing preset name.
+- `extras.set_cookies` (string, optional): Netscape-format cookie file contents.
+- `retry_rules` (optional): Array of unique [retry rule IDs](#get-apiretries). Default: `[]` on creation, unchanged on update.
+
 **Response**: Created condition object.
+
+**Error Responses**:
+- `400 Bad Request` - Invalid condition, duplicate or unknown retry rule ID.
 
 ---
 
 ### POST /api/conditions/test
-**Purpose**: Evaluate a condition expression against info extracted from a URL.
+**Purpose**: Evaluate a condition against a URL or an offline retry sample.
 
-**Body**:
+**Body (URL)**:
 ```json
-{ "url": "https://...", "condition": "yt:duration > 600", "preset": "<optional-preset>" }
+{ "url": "https://example.com/video", "condition": "duration > 600", "preset": "default" }
 ```
 
-**Response**:
+**Response (URL)**:
+```json
+{ "status": true, "condition": "duration > 600", "data": { "duration": 720, "extractor": "example" } }
+```
+
+**Body (retry sample)**:
 ```json
 {
-  "status": true,
-  "condition": "...",
-  "data": { ... }  // sanitized, possibly large
+  "condition": "retry_attempt = 2",
+  "retry_attempt": 2,
+  "retry_limit": 3,
+  "retry_rule": "Temporary server error",
+  "retry_error": "HTTP Error 503",
+  "extractor": "example"
 }
 ```
 
-- `400 Bad Request` for invalid body, missing fields, or extractor failures.
+**Notes**:
+- A retry sample requires `condition` and at least one of `retry_attempt`, `retry_limit`, `retry_rule` or `retry_error`.
+- `retry_attempt` (positive integer) and `retry_limit` (nonnegative integer) default to `1`.
+- `retry_rule`, `retry_error`, `url` and `extractor` default to `""`.
+
+**Response (retry sample)**:
+```json
+{
+  "status": true,
+  "condition": "retry_attempt = 2",
+  "data": { "retry_attempt": 2, "retry_limit": 3, "retry_rule": "Temporary server error", "extractor": "example" }
+}
+```
+
+**Error Responses**:
+- `400 Bad Request` - Invalid body, missing fields, no data for the URL or filter evaluation failed.
+- `500 Internal Server Error` - Extraction failed.
 
 ---
 
@@ -3549,7 +3846,7 @@ Binary image data with appropriate headers
 
 **Body**:
 ```json
-{ "enabled": false, "priority": 5 }
+{ "enabled": false, "priority": 5, "retry_rules": [] }
 ```
 
 **Response**: Updated condition object.
@@ -3562,7 +3859,7 @@ Binary image data with appropriate headers
 **Path Parameter**:
 - `id`: Condition ID.
 
-**Body**: Full condition object.
+**Body**: Full condition object. See [POST /api/conditions/](#post-apiconditions).
 
 **Response**: Updated condition object.
 
@@ -4772,7 +5069,7 @@ Emitted when system configuration changes (presets, tasks, conditions, etc.).
 {
   "event": "config_update",
   "data": {
-    "feature": "presets|tasks|conditions|notifications|dl_fields",
+    "feature": "presets|tasks|conditions|notifications|dl_fields|settings|retries",
     "action": "create|update|delete",
     "data": { /* Updated object */ }
   }

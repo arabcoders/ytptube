@@ -19,6 +19,8 @@ class CEFeature(str, Enum):
     PRESETS = "presets"
     DL_FIELDS = "dl_fields"
     CONDITIONS = "conditions"
+    SETTINGS = "settings"
+    RETRIES = "retries"
     NOTIFICATIONS = "notifications"
     TASKS = "tasks"
     TASKS_DEFINITIONS = "tasks_definitions"

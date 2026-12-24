@@ -75,6 +75,30 @@ def test_fresh_retry(tmp_path: Path) -> None:
     assert json.loads((path / "ytptube.json").read_text())["download_id"] == item.info._id
 
 
+def test_fresh_cookies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    item, path = partial(tmp_path, "video")
+    cookies = "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tTRUE\t0\tsession\tvalue\n"
+    item.info._retry = {"fresh": True, "cookies": cookies}
+    item.info_dict = {"id": "video", "url": item.info.url}
+    item.download_info_expires = 0
+    item.status_queue = Mock()
+    item._hook_handlers = Mock()
+    files = []
+
+    def worker(params: dict) -> Mock:
+        file = Path(params["cookiefile"])
+        files.append((file, file.read_text(), (path / "video.part").exists()))
+        return Mock(_download_retcode=0)
+
+    monkeypatch.setattr("app.features.downloads.runtime.core.YTDLP", worker)
+    monkeypatch.setattr("app.features.downloads.runtime.core.signal.signal", Mock())
+    item._download()
+    file, content, has_partial = files[0]
+    assert content == cookies
+    assert not has_partial
+    assert not file.exists()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["socket", "ids", "status"])
 @pytest.mark.parametrize(("live", "remove_file"), [(False, False), (True, False), (True, True)])

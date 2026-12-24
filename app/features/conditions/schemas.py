@@ -6,7 +6,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.features.core.schemas import Pagination
 from app.features.core.utils import parse_int
+from app.features.retries.schemas import RuleId
 from app.features.ytdlp.mini_filter import match_str
+
+
+class RetrySample(BaseModel):
+    condition: str = Field(min_length=1)
+    url: str = ""
+    retry_attempt: int = Field(default=1, strict=True, ge=1)
+    retry_limit: int = Field(default=1, strict=True, ge=0)
+    retry_error: str = ""
+    retry_rule: str = ""
+    extractor: str = ""
 
 
 class Condition(BaseModel):
@@ -20,6 +31,7 @@ class Condition(BaseModel):
     enabled: bool = True
     priority: int = 0
     description: str = ""
+    retry_rules: list[RuleId] = Field(default_factory=list)
 
     @field_validator("filter")
     @classmethod
@@ -83,6 +95,7 @@ class ConditionPatch(BaseModel):
     enabled: bool | None = None
     priority: int | None = None
     description: str | None = None
+    retry_rules: list[RuleId] = Field(default_factory=list)
 
     _validate_filter = field_validator("filter")(Condition._validate_filter)
     _validate_cli = field_validator("cli")(Condition._validate_cli)

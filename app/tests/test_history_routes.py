@@ -10,6 +10,8 @@ from aiohttp.web import Request, Response
 from app.features.downloads.store import DataStore, StoreType
 from app.library.cache import Cache
 from app.features.downloads.items import Item, ItemDTO
+from app.features.retries.schemas import RetryDefaults, RetryRule
+from app.features.retries.service import Policy, Retries
 from app.library.encoder import Encoder
 from app.routes.api import history
 from app.routes.api.history import (
@@ -209,8 +211,79 @@ async def test_items_source_invalid(source_id: str, test_client) -> None:
 
 
 @pytest.mark.asyncio
-async def test_update_keeps_internal(test_client, tmp_path: Path) -> None:
+async def test_history_retries(test_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    rule = RetryRule(id=5, name="Network", extractor="Example", pattern="timeout", delays=[30, 90], attempts=2)
+    policy = Policy(defaults=RetryDefaults(attempts=3, fresh=True), rules=[rule])
+    load = AsyncMock(return_value=policy)
+    monkeypatch.setattr(Retries, "get_instance", lambda: SimpleNamespace(policy=load))
+    monkeypatch.setattr("app.features.retries.service.time", SimpleNamespace(time=lambda: 100))
+    monkeypatch.setattr(
+        "app.features.downloads.items.get_archive_id", lambda _: {"ie_key": "Example", "archive_id": "example id"}
+    )
+
+    first = _make_download(status="error")
+    first.info.error = "timeout"
+    first.info._retry = {"cli": "temporary-options", "cookies": "temporary-cookies"}
+    first.info.extras = {"retry_attempt": 1, "retry_failed_at": 60}
+    second = _make_download(status="error")
+    second.info.error = "permanent"
+    live = _make_download(status="error")
+    live.info.is_live = True
+    scheduled = _make_download(status="error")
+    scheduled.info.live_in = "2026-12-04T12:00:00Z"
+    records = [(item.info._id, item) for item in (first, second, live, scheduled, _make_download(status="skip"))]
+    done = Mock(
+        get_items_paginated=AsyncMock(return_value=(records, len(records), 1, 1)),
+        get_by_id=AsyncMock(return_value=first),
+    )
+    queue = Mock(done=done, queue=done)
+
+    async def listing(request: Request) -> Response:
+        return await items_list(request, queue, Encoder(), Mock(default_pagination=50))
+
+    async def detail(request: Request) -> Response:
+        return await history.item_view(request, queue, Encoder())
+
+    client = await test_client({"items_list": listing, "item_view": detail})
+    response = await client.get(url_for("items_list", query={"type": "done"}), timeout=5)
+    assert response.status == 200
+    assert "temporary-" not in await response.text()
+    items = (await response.json())["items"]
+    load.assert_awaited_once()
+    assert items[0]["extractor"] == "Example"
+    assert items[0]["retry"] == {
+        "rule": {"id": 5, "name": "Network"},
+        "status": "waiting",
+        "attempt": 2,
+        "limit": 2,
+        "delay": 90,
+        "fresh": True,
+        "retry_at": "1970-01-01T00:02:30+00:00",
+    }
+    assert items[1]["retry"]["status"] == "unmatched"
+    assert all("retry" not in item and "extractor" not in item for item in items[2:])
+    assert first.info.archive_id is None
+    assert "retry" not in first.info.serialize()
+
+    rule.delays = [0]
+    response = await client.get(url_for("item_view", id=first.info._id), timeout=5)
+    assert response.status == 200
+    detail_data = await response.json()
+    assert detail_data["retry"]["status"] == "eligible"
+    assert detail_data["retry"]["retry_at"] == "1970-01-01T00:01:00+00:00"
+    assert load.await_count == 2
+
+    response = await client.get(url_for("items_list", query={"type": "queue"}), timeout=5)
+    assert all("retry" not in item for item in (await response.json())["items"])
+    assert load.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_keeps_internal(test_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    policy = Policy(defaults=RetryDefaults(), rules=[])
+    monkeypatch.setattr(Retries, "get_instance", lambda: SimpleNamespace(policy=AsyncMock(return_value=policy)))
     item = _make_download(status="error")
+    item.info.datetime = "Thu, 01 Jan 1970 00:01:00 -0000"
     queue = SimpleNamespace(done=SimpleNamespace(get_by_id=AsyncMock(return_value=item), put=AsyncMock()))
     notify = Mock()
     target = tmp_path / "archive"
@@ -228,13 +301,17 @@ async def test_update_keeps_internal(test_client, tmp_path: Path) -> None:
             "title": "Updated",
             "archive_id": "test marker",
             "is_archivable": True,
+            "retry": {"status": "eligible"},
             "_archive_file": str(target),
             "archive_add": "not callable",
         },
     )
 
     assert response.status == 200
+    assert (await response.json())["retry"]["status"] == "disabled"
+    assert "retry" not in item.info.serialize()
     assert item.info.title == "Updated"
+    assert item.info.extras["retry_failed_at"] == 60
     assert item.info._archive_file is None
     assert callable(item.info.archive_add)
 

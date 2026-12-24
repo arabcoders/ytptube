@@ -23,7 +23,6 @@ class Migration(abc.ABC):
         if not await self.should_run():
             return False
 
-        self._migrated_dir.mkdir(parents=True, exist_ok=True)
         try:
             await self.migrate()
         except Exception as exc:
@@ -45,6 +44,7 @@ class Migration(abc.ABC):
         raise NotImplementedError
 
     async def _move_file(self, source: Path) -> Path:
+        self._migrated_dir.mkdir(parents=True, exist_ok=True)
         destination: Path = self._migrated_dir / source.name
         if destination.exists():
             timestamp = int(time.time())

@@ -173,8 +173,12 @@ class TestSystemConfigEndpoint:
 
         with (
             patch("app.features.dl_fields.service.DLFields.get_instance") as mock_dlfields,
+            patch("app.features.settings.service.Settings.get_instance") as settings,
             patch("app.features.presets.service.Presets.get_instance") as mock_presets,
         ):
+            settings.return_value.get_group = AsyncMock(
+                return_value={"values": {"attempts": 3, "delay": 1, "fresh": True}}
+            )
             dl_fields = MagicMock()
             dl_fields.get_all_serialized = AsyncMock(return_value=[])
             mock_dlfields.return_value = dl_fields
@@ -192,6 +196,8 @@ class TestSystemConfigEndpoint:
         assert response.status == 200
         body = await response.json()
         assert "queue" not in body
+        assert body["app"]["retry"] == 3
+        assert body["app"]["retry_fresh"] is True
         queue.get.assert_not_called()
 
 

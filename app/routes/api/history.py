@@ -1,4 +1,5 @@
 import asyncio
+from copy import copy
 from pathlib import Path
 from typing import Any
 
@@ -7,12 +8,13 @@ from aiohttp.web import Request, Response
 from aiohttp.web_response import StreamResponse
 
 from app.features.core.utils import api_error_response
-from app.features.downloads.items import Item
+from app.features.downloads.items import Item, ItemDTO
 from app.features.downloads.runtime.core import Download
 from app.features.downloads.runtime.queue_manager import DownloadQueue
 from app.features.downloads.store import StoreType
 from app.features.presets.schemas import Preset
 from app.features.presets.service import Presets
+from app.features.retries.service import Policy, Retries
 from app.features.streaming.library.thumbnail import ensure_thumb, pick_local_thumb
 from app.library.cache import Cache
 from app.library.config import Config
@@ -23,6 +25,23 @@ from app.library.router import route
 from app.library.Utils import rename_file
 
 LOG = get_logger()
+
+
+def _failed(info: ItemDTO) -> bool:
+    return info.status == "error" and not info.is_live and info.live_in is None
+
+
+async def _history_item(info: ItemDTO, policy: Policy | None = None) -> dict:
+    data = info.serialize()
+    if _failed(info):
+        if policy is None:
+            policy = await Retries.get_instance().policy()
+
+        # get_extractor caches the archive ID on the item.
+        failure = copy(info)
+        data["extractor"] = failure.get_extractor()
+        data["retry"] = policy.for_item(failure).summary()
+    return data
 
 
 @route("GET", r"api/history/", "items_list")
@@ -124,15 +143,17 @@ async def items_list(request: Request, queue: DownloadQueue, encoder: Encoder, c
         page=page, per_page=per_page, order=order, status_filter=status_filter, source_id=source_id
     )
 
+    records = [download.info for _, download in items]
     if store_type == StoreType.HISTORY:
-        for _, download in items:
-            if not download.info:
-                continue
-
+        policy = await Retries.get_instance().policy() if any(_failed(info) for info in records) else None
+        history = []
+        for info in records:
+            data = await _history_item(info, policy)
             try:
-                download.info.sidecar = download.info.get_file_sidecar()
+                data["sidecar"] = info.get_file_sidecar()
             except Exception:
-                download.info.sidecar = {}
+                data["sidecar"] = {}
+            history.append(data)
 
     return web.json_response(
         data={
@@ -145,7 +166,7 @@ async def items_list(request: Request, queue: DownloadQueue, encoder: Encoder, c
                 "has_next": current_page < total_pages,
                 "has_prev": current_page > 1,
             },
-            "items": [download.info for _, download in items],
+            "items": history if store_type == StoreType.HISTORY else records,
         },
         status=web.HTTPOk.status_code,
         dumps=encoder.encode,
@@ -325,7 +346,8 @@ async def item_view(request: Request, queue: DownloadQueue, encoder: Encoder) ->
     if not id:
         return api_error_response("id is required.", code="BAD_REQUEST", status=web.HTTPBadRequest.status_code)
 
-    item: Download | None = await queue.done.get_by_id(id) or await queue.queue.get_by_id(id)
+    saved = await queue.done.get_by_id(id)
+    item: Download | None = saved or await queue.queue.get_by_id(id)
     if not item:
         return api_error_response(
             "item not found.",
@@ -342,11 +364,8 @@ async def item_view(request: Request, queue: DownloadQueue, encoder: Encoder) ->
             params={"resource": "api.resources.item"},
         )
 
-    info: dict = {
-        **item.info.serialize(),
-        "ffprobe": {},
-        "sidecar": {},
-    }
+    info = await _history_item(item.info) if saved else item.info.serialize()
+    info.update(ffprobe={}, sidecar={})
 
     if "finished" == item.info.status and (filename := item.info.get_file()):
         try:
@@ -533,7 +552,7 @@ async def item_rename(
     )
 
     return web.json_response(
-        data=item.info,
+        data=await _history_item(item.info),
         status=web.HTTPOk.status_code,
         dumps=encoder.encode,
     )
@@ -571,6 +590,7 @@ async def item_update(request: Request, queue: DownloadQueue, encoder: Encoder, 
     if not post:
         return api_error_response("no data provided.", code="BAD_REQUEST", status=web.HTTPBadRequest.status_code)
 
+    failed_at = item.info.failure_time() if _failed(item.info) else None
     updated = False
 
     for k, v in post.items():
@@ -593,11 +613,13 @@ async def item_update(request: Request, queue: DownloadQueue, encoder: Encoder, 
         )
 
     if updated:
+        if failed_at is not None and isinstance(item.info.extras, dict):
+            item.info.extras["retry_failed_at"] = failed_at
         await queue.done.put(item)
         notify.emit(Events.ITEM_UPDATED, data=item.info)
 
     return web.json_response(
-        data=item.info,
+        data=await _history_item(item.info),
         status=web.HTTPOk.status_code if updated else web.HTTPNotModified.status_code,
         dumps=encoder.encode,
     )

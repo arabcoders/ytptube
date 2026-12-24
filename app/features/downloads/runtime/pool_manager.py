@@ -223,7 +223,9 @@ class PoolManager:
 
         preset = entry.info.get_preset()
         preset_id = preset.id if preset else None
-        filePath: str = calc_download_path(base_path=self.config.download_path, folder=entry.info.folder)
+        filePath: str = calc_download_path(
+            base_path=self.config.download_path, folder=entry.info._retry.get("folder") or entry.info.folder
+        )
         LOG.info(
             "Started download for '%s' to '%s'.",
             entry.info.title,

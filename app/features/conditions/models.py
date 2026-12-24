@@ -3,9 +3,10 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003
 
 from sqlalchemy import JSON, Boolean, Index, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.features.core.models import Base, UTCDateTime, utcnow
+from app.features.retries.models import ConditionRetryRule
 
 
 class ConditionModel(Base):
@@ -26,3 +27,14 @@ class ConditionModel(Base):
     extras: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    retry_links: Mapped[list[ConditionRetryRule]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by=ConditionRetryRule.retry_rule_id
+    )
+
+    @property
+    def retry_rules(self) -> list[int]:
+        return [link.retry_rule_id for link in self.retry_links]
+
+    @retry_rules.setter
+    def retry_rules(self, ids: list[int]) -> None:
+        self.retry_links = [ConditionRetryRule(retry_rule_id=rule_id) for rule_id in ids]

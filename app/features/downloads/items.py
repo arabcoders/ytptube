@@ -5,7 +5,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from email.utils import formatdate
+from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +22,26 @@ if TYPE_CHECKING:
 LOG = get_logger()
 
 
+def _options(preset: str, cli: str, retry: dict, url_cli: str = "") -> YTDLPOpts:
+    params = YTDLPOpts.get_instance()
+    if preset:
+        params.preset(name=preset)
+    if cli:
+        params.add_cli(cli, from_user=True)
+    if url_cli:
+        params = YTDLPOpts.get_instance().add(params.get_all()).add_cli(url_cli, from_user=True)
+    if directory := retry.get("download_dir"):
+        params.add({"paths": {"home": directory}})
+    if template := retry.get("template"):
+        params.add({"outtmpl": {"default": template}})
+    for args in (retry.get("preset_cli"), retry.get("cli")):
+        if args:
+            params.add_cli(args, from_user=True)
+    if retry.get("fresh"):
+        params.add_cli("--no-continue", from_user=True)
+    return params
+
+
 @dataclass(kw_only=True)
 class Item:
     url: str
@@ -36,9 +56,12 @@ class Item:
     auto_start: bool = True
     # Starts this item even when the scheduler's worker limit is reached.
     force_start: bool = False
+    _retry: dict = field(default_factory=dict, repr=False)
 
     def serialize(self) -> dict:
-        return self.__dict__.copy()
+        data = self.__dict__.copy()
+        data.pop("_retry", None)
+        return data
 
     def json(self) -> str:
         return Encoder(sort_keys=True, indent=4).encode(self.serialize())
@@ -65,7 +88,9 @@ class Item:
         return Config.get_instance().default_preset
 
     def new_with(self, **kwargs) -> "Item":
-        return Item.format({**self.serialize(), **kwargs})
+        item = Item.format({**self.serialize(), **kwargs})
+        item._retry = self._retry
+        return item
 
     @staticmethod
     def format(item: dict) -> "Item":
@@ -143,16 +168,8 @@ class Item:
     def get_extractor(self) -> str | None:
         return get_archive_id(self.url).get("ie_key") if self.url else None
 
-    def get_ytdlp_opts(self) -> YTDLPOpts:
-        params: YTDLPOpts = YTDLPOpts.get_instance()
-
-        if self.preset:
-            params = params.preset(name=self.preset)
-
-        if self.cli:
-            params = params.add_cli(self.cli, from_user=True)
-
-        return params
+    def get_ytdlp_opts(self, url_cli: str = "") -> YTDLPOpts:
+        return _options(self.preset, self.cli, self._retry, url_cli)
 
     def get_archive_file(self) -> str | None:
         return self.get_ytdlp_opts().get_all().get("download_archive")
@@ -271,6 +288,7 @@ class ItemDTO:
 
     _recomputed: bool = False
     _archive_file: str | None = None
+    _retry: dict = field(default_factory=dict, repr=False)
 
     def serialize(self) -> dict:
         """
@@ -302,6 +320,11 @@ class ItemDTO:
 
         stored = copy.deepcopy(self)
         stored_data = stored.serialize()
+        if type_value == "queue" and stored._retry:
+            stored_data["_retry"] = stored._retry
+        if stored.status in ("finished", "skip") and stored.extras.get("retry_attempt"):
+            # An empty path records that the attempt explicitly disabled the archive.
+            stored_data["_archive_file"] = stored._archive_file or ""
         stored_data.pop("datetime", None)
         if stored.status == "finished":
             stored_data.pop("live_in", None)
@@ -319,6 +342,28 @@ class ItemDTO:
 
     def get_id(self) -> str:
         return self._id
+
+    def retry_item(self) -> Item:
+        return Item(
+            url=self.url,
+            preset=self.preset,
+            folder=self.folder,
+            cookies=self.cookies or "",
+            template=self.template or "",
+            cli=self.cli or "",
+            extras={k: v for k, v in self.extras.items() if k != "retry_failed_at"},
+            auto_start=self.auto_start,
+        )
+
+    def failure_time(self) -> float:
+        saved = self.extras.get("retry_failed_at") if isinstance(self.extras, dict) else None
+        if isinstance(saved, int | float):
+            try:
+                datetime.fromtimestamp(saved, UTC)
+                return saved
+            except (ValueError, OverflowError, OSError):
+                pass
+        return parsedate_to_datetime(self.datetime).replace(tzinfo=UTC).timestamp()
 
     def name(self) -> str:
         """
@@ -401,15 +446,7 @@ class ItemDTO:
         return idDict.get("ie_key") if self.url else None
 
     def get_ytdlp_opts(self) -> YTDLPOpts:
-        params: YTDLPOpts = YTDLPOpts.get_instance()
-
-        if self.preset:
-            params = params.preset(name=self.preset)
-
-        if self.cli:
-            params = params.add_cli(self.cli, from_user=True)
-
-        return params
+        return _options(self.preset, self.cli, self._retry)
 
     def get_preset(self) -> "Preset | None":
         """
@@ -421,7 +458,7 @@ class ItemDTO:
         """
         from app.features.presets.service import Presets
 
-        return Presets.get_instance().get(self.preset or "default")
+        return Presets.get_instance().get(self._retry.get("preset") or self.preset or "default")
 
     def archive_status(self, force: bool = False) -> None:
         """
@@ -453,7 +490,7 @@ class ItemDTO:
             str | None: The archive file path if available, None otherwise.
 
         """
-        if self._archive_file or self._recomputed or not self.archive_id:
+        if self._archive_file is not None or self._recomputed or not self.archive_id:
             return self._archive_file
 
         self._archive_file = self.get_ytdlp_opts().get_all().get("download_archive")
@@ -527,6 +564,7 @@ class ItemDTO:
             "temp_path",
             "_recomputed",
             "_archive_file",
+            "_retry",
         )
 
     def __post_init__(self):

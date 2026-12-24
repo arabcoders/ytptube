@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import os
-import re
 import signal
 import time
 from datetime import UTC, datetime
@@ -29,7 +28,8 @@ from app.features.downloads.runtime.temp_manager import TempManager
 from app.features.downloads.runtime.types import Terminator
 from app.features.downloads.runtime.video_processor import add_video
 from app.features.downloads.store import DataStore, StoreType
-from app.library.config import RetryRule
+from app.features.retries.schemas import RetryDefaults, RetryRule
+from app.features.retries.service import Policy, Retries
 from app.library.Events import EventBus, Events
 
 
@@ -122,31 +122,41 @@ class TestNestedLogger:
 
 
 class TestScheduledRetry:
-    @staticmethod
-    def queue(*, retry: int = 2, retry_fresh: bool = True, attempt: int = 0, continuedl: bool = True):
+    @pytest.fixture(autouse=True)
+    def setup_policy(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.policy = Policy(
+            defaults=RetryDefaults(attempts=2, fresh=True),
+            rules=[
+                RetryRule(name="Forbidden", pattern="HTTP Error 403"),
+                RetryRule(name="Interrupted", pattern="bytes read"),
+            ],
+        )
+        monkeypatch.setattr(Retries, "policy", AsyncMock(return_value=self.policy))
+
+    def queue(self, *, retry: int = 2, attempt: int = 0):
+        self.policy.defaults.attempts = retry
         info = make_item()
         info.status = "error"
         info.error = "HTTP Error 403: Forbidden"
         info.extras = {"retry_attempt": attempt}
         info.cli = "--format best"
-        cast(Any, info).get_ytdlp_opts = lambda: SimpleNamespace(get_all=lambda: {"continuedl": continuedl})
         item = SimpleNamespace(info=info, is_live=False)
         queue: Any = SimpleNamespace(
-            config=SimpleNamespace(retry=retry, retry_delay=0, retry_fresh=retry_fresh, retry_errors={}),
+            _retry_lock=asyncio.Lock(),
+            _notify=Mock(),
             is_paused=lambda: False,
-            done=SimpleNamespace(empty=lambda: True, items=lambda: [], put=AsyncMock()),
-            clear=AsyncMock(),
+            done=SimpleNamespace(restore=AsyncMock(return_value=[item]), get_by_id=AsyncMock(return_value=item)),
+            clear=AsyncMock(return_value={info._id: "ok"}),
             add=AsyncMock(return_value={"status": "ok"}),
         )
         queue.done.get_many_by_status = AsyncMock(return_value=[(info._id, item)])
         return queue
 
     def test_retryable_error(self) -> None:
-        from app.features.downloads.runtime.monitors import RETRYABLE_ERRORS, retry_delay
-
-        assert retry_delay("HTTP Error 403: Forbidden", RETRYABLE_ERRORS, 0, 300) == 300
-        assert retry_delay("4102066 bytes read, 6199501 more expected", RETRYABLE_ERRORS, 1, 0) == 0
-        assert retry_delay("Unable to extract video", RETRYABLE_ERRORS, 0, 300) is None
+        self.policy.defaults.delay = 300
+        assert self.policy.match("", "HTTP Error 403: Forbidden", 1).delay == 300
+        assert self.policy.match("", "4102066 bytes read, 6199501 more expected", 2).status == "eligible"
+        assert self.policy.match("", "Unable to extract video", 1).status == "unmatched"
 
     @pytest.mark.asyncio
     async def test_retry(self) -> None:
@@ -181,16 +191,14 @@ class TestScheduledRetry:
         from app.features.downloads.runtime.monitors import check_retries
 
         queue = self.queue()
-        queue.config.retry_errors = {
-            "global": (
-                RetryRule(pattern="Connection reset by peer (socket)"),
-                RetryRule(pattern=re.compile(r"\bHTTP Error 50[234]\b", re.IGNORECASE)),
-            ),
-            "youtube": (
-                RetryRule(pattern="Sign in to confirm you’re not a bot"),
-                RetryRule(pattern=re.compile(r"unable to download fragment \d+", re.IGNORECASE)),
-            ),
-        }
+        self.policy.rules.extend(
+            [
+                RetryRule(name="Reset", pattern="Connection reset by peer (socket)"),
+                RetryRule(name="Unavailable", regex=True, pattern=r"\bHTTP Error 50[234]\b"),
+                RetryRule(name="Sign in", extractor="youtube", pattern="Sign in to confirm you’re not a bot"),
+                RetryRule(name="Fragment", extractor="youtube", regex=True, pattern=r"unable to download fragment \d+"),
+            ]
+        )
         item = queue.done.get_many_by_status.return_value[0][1]
         item.info.archive_id = f"{extractor} video"
         item.info.error = NestedLogger(Mock(), warnings).failure_message(error)
@@ -206,17 +214,19 @@ class TestScheduledRetry:
     @pytest.mark.asyncio
     async def test_retry_cooldown(self, extractor: str, attempt: int, delay: int) -> None:
         queue = self.queue(retry=3, attempt=attempt)
-        queue.config.retry_delay = 60
-        queue.config.retry_errors = {
-            "global": (RetryRule(pattern="forbidden", delays=(900,)),),
-            "youtube": (RetryRule(pattern=re.compile("bot"), delays=(300, 7200)),),
-        }
+        self.policy.defaults.delay = 60
+        self.policy.rules.extend(
+            [
+                RetryRule(name="Global", pattern="forbidden", delays=[900]),
+                RetryRule(name="Scoped", extractor="youtube", regex=True, pattern="bot", delays=[300, 7200]),
+            ]
+        )
         info = queue.done.get_many_by_status.return_value[0][1].info
         info.archive_id = f"{extractor} video"
         info.error = "Sign in to confirm you're not a bot\nHTTP Error 403: Forbidden"
         info.extras["retry_failed_at"] = 1000
 
-        with patch.object(monitors, "time") as clock:
+        with patch("app.features.retries.service.time") as clock:
             clock.time.return_value = 1000 + delay - 1
             await monitors.check_retries(queue)
             queue.clear.assert_not_awaited()
@@ -241,8 +251,9 @@ class TestScheduledRetry:
 
         await check_retries(queue)
 
-        queue.done.put.assert_awaited_once()
-        assert queue.done.put.await_args.args[0].info.extras["retry_attempt"] == 1
+        queue.done.restore.assert_awaited_once()
+        assert queue.done.restore.await_args.args[0][0].info.extras["retry_attempt"] == 1
+        assert queue._notify.emit.call_args.args[0] == Events.ITEM_MOVED
 
         await check_retries(queue)
 
@@ -257,18 +268,29 @@ class TestScheduledRetry:
 
         retry = queue.add.await_args.kwargs["item"]
         assert retry.extras["retry_attempt"] == 2
-        assert retry.cli == "--format best\n--no-continue"
+        assert retry.cli == "--format best"
+        assert retry.get_ytdlp_opts().get_all()["continuedl"] is False
 
     @pytest.mark.asyncio
-    async def test_retry_already_fresh(self) -> None:
-        from app.features.downloads.runtime.monitors import check_retries
+    async def test_manual_claim(self) -> None:
+        queue = self.queue()
+        original = queue.done.get_by_id.return_value.info
+        restored = original.to_download_model("done").to_item()
+        restored.extras["retry_failed_at"] = 2000
+        queue.done.get_by_id.return_value = Download(info=restored)
+        await monitors.check_retries(queue)
+        queue.clear.assert_not_awaited()
+        queue.add.assert_not_awaited()
+        queue.done.restore.assert_not_awaited()
 
-        queue = self.queue(retry=1, continuedl=False)
-        await check_retries(queue)
-
-        retry = queue.add.await_args.kwargs["item"]
-        assert retry.extras["retry_attempt"] == 1
-        assert retry.cli == "--format best"
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("phase", ["clear", "add"])
+    async def test_cancelled_retry(self, phase: str) -> None:
+        queue = self.queue()
+        getattr(queue, phase).side_effect = asyncio.CancelledError
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(monitors.check_retries(queue), 5)
+        queue.done.restore.assert_awaited_once_with([queue.done.get_by_id.return_value])
 
     @pytest.mark.asyncio
     async def test_retry_limit(self) -> None:
@@ -363,6 +385,7 @@ class TestRetry:
             return entry, []
 
         monkeypatch.setattr(item_adder, "fetch_info", fetch)
+        monkeypatch.setattr(monitors, "time", Mock(time=Mock(return_value=1234)))
         monkeypatch.setattr(item_adder.Presets, "get_instance", lambda: Mock(get=Mock(return_value=None)))
         monkeypatch.setattr(item_adder.Conditions, "match", AsyncMock(return_value=None))
         monkeypatch.setattr(Item, "get_ytdlp_opts", lambda _: Mock(get_all=Mock(return_value={})))
@@ -408,6 +431,7 @@ class TestRetry:
                 assert count == 3
                 split = 2 if replacement else 1
                 original[items[1]._id].error = "TimeoutError: 70s reached Unable to extract info."
+                original[items[1]._id].extras["retry_failed_at"] = 1234
                 expected = {item._id: original[item._id] for item in items[split:]}
                 assert dict(await queue.done.saved_items()) == expected
                 queued = dict(await queue.queue.saved_items())
@@ -425,6 +449,30 @@ class TestRetry:
                 await asyncio.wait_for(repository.shutdown(), timeout=3)
             finally:
                 await asyncio.wait_for(engine.dispose(), timeout=3)
+
+    @pytest.mark.asyncio
+    async def test_cancelled_batch(self) -> None:
+        entered = asyncio.Event()
+        items = [Download(info=make_item(id=str(i), url=f"https://example.test/{i}")) for i in range(3)]
+
+        async def add(item: Item) -> dict[str, str]:
+            if item.url == items[0].info.url:
+                return {"status": "ok"}
+            entered.set()
+            await asyncio.wait_for(asyncio.Event().wait(), 5)
+            return {"status": "error"}
+
+        queue: Any = SimpleNamespace(
+            add=add, done=SimpleNamespace(restore=AsyncMock(return_value=[])), _retry_limit=asyncio.Semaphore(1)
+        )
+        task = asyncio.create_task(DownloadQueue._finish_retry(queue, [(item.id, item) for item in items]))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 2)
+        queue.done.restore.assert_awaited_once_with(items[1:])
 
     @pytest.mark.asyncio
     async def test_limit(self) -> None:
@@ -2192,7 +2240,7 @@ class TestQueueManager:
         from app.features.downloads.runtime.monitors import check_retries
 
         queue: Any = object.__new__(DownloadQueue)
-        queue.config = SimpleNamespace(retry=2, auto_clear_history_days=0)
+        queue.config = SimpleNamespace(retry=0, auto_clear_history_days=0)
         queue._notify = Mock()
 
         with (
@@ -2241,6 +2289,7 @@ class TestQueueManager:
     @staticmethod
     def _video_item() -> SimpleNamespace:
         return SimpleNamespace(
+            _retry={},
             extras={},
             folder="",
             preset="default",

@@ -7,7 +7,15 @@ export interface Condition {
   enabled: boolean;
   priority: number;
   description: string;
+  retry_rules?: readonly number[];
 }
+
+export type PortableCondition = Omit<Condition, 'id' | 'retry_rules'> & {
+  _type?: string;
+  retry_rules?: string[];
+};
+
+export type RuleMapping = { name: string; id?: number };
 
 export interface Pagination {
   page: number;
@@ -19,9 +27,14 @@ export interface Pagination {
 }
 
 export interface ConditionTestRequest {
-  url: string;
+  url?: string;
   condition: string;
   preset?: string;
+  extractor?: string;
+  retry_attempt?: number;
+  retry_limit?: number;
+  retry_rule?: string;
+  retry_error?: string;
 }
 
 export interface ConditionTestResponse {

@@ -18,6 +18,8 @@ from sqlalchemy import delete, func, or_, select
 
 from app.features.conditions.models import ConditionModel
 from app.features.core.deps import get_session
+from app.features.core.models import utcnow
+from app.features.retries.models import ConditionRetryRule, RetryRuleModel
 from app.library.logging import get_logger
 
 LOG = get_logger()
@@ -37,6 +39,20 @@ def _coerce_model(payload: ConditionModel | dict[str, Any]) -> ConditionModel:
     if isinstance(payload, ConditionModel):
         return payload
     return _model_from_payload(payload)
+
+
+async def _validate_rules(session: AsyncSession, ids: list[int]) -> None:
+    if not ids:
+        return
+
+    if len(set(ids)) != len(ids):
+        msg = "retry_rules must contain unique IDs."
+        raise ValueError(msg)
+
+    existing = await session.scalars(select(RetryRuleModel.id).where(RetryRuleModel.id.in_(ids)))
+    if missing := set(ids).difference(existing):
+        msg = f"Unknown retry_rules IDs: {sorted(missing)}."
+        raise ValueError(msg)
 
 
 class ConditionsRepository(metaclass=Singleton):
@@ -120,6 +136,7 @@ class ConditionsRepository(metaclass=Singleton):
                 msg: str = f"Condition with name '{model.name}' already exists."
                 raise ValueError(msg)
 
+            await _validate_rules(session, model.retry_rules)
             session.add(model)
             await session.commit()
             await session.refresh(model)
@@ -148,6 +165,11 @@ class ConditionsRepository(metaclass=Singleton):
             if "name" in payload and await self.get_by_name(name=payload["name"], exclude_id=model.id) is not None:
                 msg: str = f"Condition with name '{payload['name']}' already exists."
                 raise ValueError(msg)
+
+            if "retry_rules" in payload:
+                await _validate_rules(session, payload["retry_rules"])
+                if model.retry_rules != sorted(payload["retry_rules"]):
+                    model.updated_at = utcnow()
 
             for key, value in payload.items():
                 if hasattr(model, key):
@@ -180,8 +202,11 @@ class ConditionsRepository(metaclass=Singleton):
     async def replace_all(self, items: Iterable[dict[str, Any] | ConditionModel]) -> list[ConditionModel]:
         async with self.session() as session:
             try:
-                await session.execute(delete(ConditionModel))
                 models: list[ConditionModel] = [_coerce_model(item) for item in items]
+                for model in models:
+                    await _validate_rules(session, model.retry_rules)
+                await session.execute(delete(ConditionRetryRule))
+                await session.execute(delete(ConditionModel))
                 session.add_all(models)
                 await session.commit()
             except Exception:

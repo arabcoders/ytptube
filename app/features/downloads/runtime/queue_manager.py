@@ -20,7 +20,15 @@ from app.library.Utils import calc_download_path
 
 from .core import Download
 from .item_adder import add as add_impl
-from .monitors import check_for_stale, check_live, check_retries, cleanup_temp, cleanup_thumbnails, delete_old_history
+from .monitors import (
+    check_for_stale,
+    check_live,
+    check_retries,
+    cleanup_temp,
+    cleanup_thumbnails,
+    delete_old_history,
+    restore_retries,
+)
 from .pool_manager import PoolManager
 from .utils import handle_task_exception
 
@@ -68,12 +76,11 @@ class DownloadQueue(metaclass=Singleton):
             id=check_live.__name__,
         )
 
-        if self.config.retry > 0:
-            Scheduler.get_instance().add(
-                timer="* * * * *",
-                func=functools.partial(check_retries, self),
-                id=check_retries.__name__,
-            )
+        Scheduler.get_instance().add(
+            timer="* * * * *",
+            func=functools.partial(check_retries, self),
+            id=check_retries.__name__,
+        )
 
         Scheduler.get_instance().add(
             timer="10 */1 * * *",
@@ -183,46 +190,29 @@ class DownloadQueue(metaclass=Singleton):
             return deleted
 
     async def _finish_retry(self, items: list[tuple[str, Download]]) -> None:
-        async def add(item: Download) -> dict[str, str]:
-            async with self._retry_limit:
-                return await self.add(
-                    Item(
-                        url=item.info.url,
-                        preset=item.info.preset,
-                        folder=item.info.folder,
-                        cookies=item.info.cookies or "",
-                        template=item.info.template or "",
-                        cli=item.info.cli or "",
-                        extras={k: v for k, v in item.info.extras.items() if k != "retry_failed_at"},
-                        auto_start=item.info.auto_start,
-                    )
-                )
+        pending = dict(items)
 
-        results = await asyncio.gather(
-            *(add(item) for _, item in items),
-            return_exceptions=True,
-        )
-        rejected = []
-        for (key, item), result in zip(items, results, strict=True):
-            if isinstance(result, dict) and result.get("status") == "ok":
-                continue
-
-            if isinstance(result, BaseException):
-                LOG.error("Failed to requeue history download '%s'.", key, exc_info=result, extra={"download_id": key})
-            if isinstance(result, dict) and (msg := result.get("msg")):
+        async def add(key: str, item: Download) -> None:
+            try:
+                async with self._retry_limit:
+                    result = await self.add(item.info.retry_item())
+            except Exception:
+                LOG.exception("Failed to requeue history download '%s'.", key, extra={"download_id": key})
+                return
+            if result.get("status") == "ok":
+                pending.pop(key)
+            elif msg := result.get("msg"):
                 item.info.error = msg
-            rejected.append(item)
 
-        if rejected:
-            for item in await self.done.restore(rejected):
-                self._notify.emit(
-                    Events.ITEM_MOVED,
-                    data={"to": "history", "preset": item.info.preset, "item": item.info},
-                    title="Download History Update",
-                    message=f"Restored '{item.info.title}' to history because it could not be queued.",
-                )
+        try:
+            async with asyncio.TaskGroup() as group:
+                for key, item in items:
+                    group.create_task(add(key, item))
+        finally:
+            if pending:
+                await restore_retries(self, list(pending.values()))
 
-        failed = len(rejected)
+        failed = len(pending)
         ok = len(items) - failed
         self._notify.emit(
             Events.LOG_SUCCESS if failed == 0 else Events.LOG_ERROR,

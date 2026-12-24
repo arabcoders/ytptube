@@ -14,6 +14,8 @@ from app.features.downloads.items import ItemDTO
 from app.features.downloads.repository import DownloadsRepository
 from app.features.downloads.runtime import monitors
 from app.features.downloads.store import DataStore, StoreType
+from app.features.retries.schemas import RetryDefaults, RetryRule
+from app.features.retries.service import Policy, Retries
 from app.library.sqlite_store import SqliteStore
 
 
@@ -59,7 +61,10 @@ async def test_round_trip(repository: DownloadsRepository, monkeypatch: pytest.M
 @pytest.mark.asyncio
 async def test_retry_restart(repository: DownloadsRepository, monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Mock()
+    monkeypatch.setattr("app.features.retries.service.time", clock)
     monkeypatch.setattr(monitors, "time", clock)
+    policy = Policy(defaults=RetryDefaults(attempts=2, delay=7200), rules=[RetryRule(name="Test", pattern="403")])
+    monkeypatch.setattr(Retries, "policy", AsyncMock(return_value=policy))
     monkeypatch.setattr(store, "time", clock)
     info = make_item("https://example.test/retry")
     info.status = "error"
@@ -67,13 +72,18 @@ async def test_retry_restart(repository: DownloadsRepository, monkeypatch: pytes
     model = info.to_download_model(StoreType.HISTORY.value)
     model.created_at = datetime(2024, 1, 1, tzinfo=UTC)
     queue = Mock(
-        config=Mock(retry=2, retry_delay=7200, retry_fresh=False, retry_errors={}),
+        _retry_lock=asyncio.Lock(),
         is_paused=Mock(return_value=False),
         done=DataStore(StoreType.HISTORY, repository),
-        clear=AsyncMock(),
         add=AsyncMock(return_value={"status": "error", "msg": "Unable to extract info."}),
     )
 
+    async def clear(ids: list[str], *, remove_file: bool) -> dict[str, str]:
+        assert not remove_file
+        assert await queue.done.bulk_delete(ids) == 1
+        return {ids[0]: "ok"}
+
+    queue.clear = clear
     async with asyncio.timeout(5):
         await repository.restore([model])
         clock.time.return_value = model.created_at.timestamp() + 7199
