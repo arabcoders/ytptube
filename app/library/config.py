@@ -37,12 +37,6 @@ _HTTP_TOKEN: re.Pattern[str] = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 
 
 @dataclass(frozen=True, kw_only=True)
-class RetryRule:
-    pattern: str | re.Pattern[str]
-    delays: tuple[int, ...] = ()
-
-
-@dataclass(frozen=True, kw_only=True)
 class OidcConfig:
     issuer: str
     client_id: str
@@ -152,64 +146,6 @@ def _external_auth_config(data: dict[str, object], base_dir: Path) -> ExternalAu
     )
 
 
-def _retry_rule(value: object, field: str) -> RetryRule:
-    if isinstance(value, str) and value.strip():
-        return RetryRule(pattern=value)
-
-    if not isinstance(value, dict) or value.keys() - {"delay"} not in ({"regex"}, {"contains"}):
-        msg = f"{field} must be a non-empty string or a table with either regex or contains and an optional delay"
-        raise ValueError(msg)
-
-    delays: tuple[int, ...] = ()
-    if "delay" in value:
-        delay = value["delay"]
-        values = delay if isinstance(delay, list) else [delay]
-        if not values or any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in values):
-            msg = f"{field}.delay must be a non-negative integer or a non-empty array of non-negative integers"
-            raise ValueError(msg)
-        delays = tuple(values)
-
-    key = "regex" if "regex" in value else "contains"
-    pattern = value[key]
-    if not isinstance(pattern, str) or not pattern.strip():
-        msg = f"{field}.{key} must be a non-empty string"
-        raise ValueError(msg)
-
-    if key == "regex":
-        try:
-            pattern = re.compile(pattern, re.IGNORECASE)
-        except (re.error, OverflowError) as exc:
-            msg = f"Invalid regular expression at {field}.regex: {exc!s}"
-            raise ValueError(msg) from exc
-
-    return RetryRule(pattern=pattern, delays=delays)
-
-
-def _retry_errors_config(data: dict[str, object]) -> dict[str, tuple[RetryRule, ...]]:
-    downloads = data.get("downloads", {})
-    if not isinstance(downloads, dict):
-        msg = "downloads must be a table"
-        raise ValueError(msg)
-
-    entries = downloads.get("retry_errors", {})
-    if not isinstance(entries, dict):
-        msg = "downloads.retry_errors must be a table"
-        raise ValueError(msg)
-
-    rules: dict[str, tuple[RetryRule, ...]] = {}
-    for name, values in entries.items():
-        field = f"downloads.retry_errors.{name}"
-        if not isinstance(values, list):
-            msg = f"{field} must be an array"
-            raise ValueError(msg)
-
-        key = name.casefold()
-        parsed = tuple(_retry_rule(value, f"{field}[{index}]") for index, value in enumerate(values))
-        rules[key] = (*rules.get(key, ()), *parsed)
-
-    return rules
-
-
 def native_defaults() -> dict[str, Any]:
     import platformdirs
 
@@ -251,8 +187,6 @@ class Config(metaclass=Singleton):
 
     retry_fresh: bool = False
     """Use a fresh download on the final retry attempt."""
-
-    retry_errors: dict[str, tuple[RetryRule, ...]]
 
     temp_path: str = "/tmp"
     """The path to the temporary directory."""
@@ -495,7 +429,6 @@ class Config(metaclass=Singleton):
         "download_path",
         "app_path",
         "external_auth",
-        "retry_errors",
     )
     "The variables that are set manually."
 
@@ -623,7 +556,6 @@ class Config(metaclass=Singleton):
         config_dir = Path(self.config_path)
         data = _load_toml(config_dir / "config.toml")
         self.external_auth = _external_auth_config(data, config_dir)
-        self.retry_errors = _retry_errors_config(data)
         envFile: Path = config_dir / ".env"
 
         if envFile.exists():
@@ -680,6 +612,8 @@ class Config(metaclass=Singleton):
                 if k == "auth_session_days" and self.auth_session_days < 1:
                     msg = "Config variable 'auth_session_days' must be at least 1."
                     raise ValueError(msg)
+                if k == "retry" and self.retry < 0:
+                    self.retry = 0
                 if k == "retry_delay" and self.retry_delay < 0:
                     msg = "Config variable 'retry_delay' must be non-negative."
                     raise ValueError(msg)

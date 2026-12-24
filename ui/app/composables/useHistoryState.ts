@@ -1,11 +1,10 @@
 import { computed, ref } from 'vue';
 
 import { useNotification } from '~/composables/useNotification';
-import type { WSEP } from '~/types/sockets';
 import { useYtpConfig } from '~/composables/useYtpConfig';
-import { parse_api_error, parse_list_response, request } from '~/utils';
+import { ensure_api_success, parse_list_response, request } from '~/utils';
 import type { Pagination } from '~/types/responses';
-import type { StoreItem } from '~/types/store';
+import type { HistoryRetry, StoreItem } from '~/types/store';
 
 type HistoryLoadOptions = {
   order?: 'ASC' | 'DESC';
@@ -26,25 +25,8 @@ const isLoading = ref<boolean>(false);
 const isLoaded = ref<boolean>(false);
 const lastError = ref<string | null>(null);
 const throwInstead = ref(false);
-
-const readJson = async (response: Response): Promise<unknown> => {
-  try {
-    const clone = response.clone();
-    return await clone.json();
-  } catch {
-    return null;
-  }
-};
-
-const ensureSuccess = async (response: Response): Promise<void> => {
-  if (response.ok) {
-    return;
-  }
-
-  const payload = await readJson(response);
-  const message = await parse_api_error(payload);
-  throw new Error(message);
-};
+let loadId = 0;
+let refreshPending = false;
 
 const handleError = (error: unknown): void => {
   const message =
@@ -83,27 +65,34 @@ const buildQuery = (
 const load = async (page: number = 1, options: HistoryLoadOptions = {}): Promise<void> => {
   const { order = 'DESC', status, perPage = pageSize.value } = options;
 
+  const id = ++loadId;
+  refreshPending = false;
   isLoading.value = true;
 
   try {
     const response = await request(`/api/history?${buildQuery(page, perPage, order, status)}`);
-    await ensureSuccess(response);
+    await ensure_api_success(response);
 
     const data = await response.json();
     const { items: loadedItems, pagination: paginationData } =
       await parse_list_response<StoreItem>(data);
 
+    if (id !== loadId || refreshPending) return;
     items.value = loadedItems;
     pagination.value = paginationData;
     isLoaded.value = true;
     lastError.value = null;
   } catch (error) {
+    if (id !== loadId || refreshPending) return;
     handleError(error);
     if (throwInstead.value) {
       throw error;
     }
   } finally {
-    isLoading.value = false;
+    if (id === loadId) {
+      isLoading.value = false;
+      if (refreshPending) await load(page, options);
+    }
   }
 };
 
@@ -136,7 +125,7 @@ const remove = async (
       }),
     });
 
-    await ensureSuccess(response);
+    await ensure_api_success(response);
 
     const result = (await response.json()) as {
       deleted?: number;
@@ -164,13 +153,28 @@ const retry = async (options: { ids?: string[]; status?: string }): Promise<numb
       method: 'POST',
       body: JSON.stringify(options),
     });
-    await ensureSuccess(response);
+    await ensure_api_success(response);
     const result = (await response.json()) as { count?: number };
     return Number(result.count ?? 0);
   } catch (error) {
     handleError(error);
     return 0;
   }
+};
+
+const retryItem = async (item: StoreItem): Promise<void> => {
+  await retry({ ids: [item._id] });
+  await reload();
+};
+
+const retryLabel = (retry: HistoryRetry): string => {
+  const { t } = useNuxtApp().$i18n;
+  const parts = [t(`retries.status.${retry.status}`)];
+  if (retry.rule) parts.push(retry.rule.name);
+  parts.push(
+    t('history.retryAttempts', { used: Math.max(0, retry.attempt - 1), limit: retry.limit }),
+  );
+  return parts.join(' · ');
 };
 
 const rename = async (item: StoreItem, newName: string): Promise<boolean> => {
@@ -185,7 +189,7 @@ const rename = async (item: StoreItem, newName: string): Promise<boolean> => {
       body: JSON.stringify({ new_name: trimmedName }),
     });
 
-    await ensureSuccess(response);
+    await ensure_api_success(response);
 
     const updated = (await response.json()) as StoreItem;
     const index = items.value.findIndex((entry) => entry._id === updated._id);
@@ -206,6 +210,9 @@ const rename = async (item: StoreItem, newName: string): Promise<boolean> => {
 };
 
 const reset = (): void => {
+  loadId++;
+  refreshPending = false;
+  isLoading.value = false;
   items.value = [];
   pagination.value = {
     page: 1,
@@ -220,12 +227,15 @@ const reset = (): void => {
 };
 
 const update = (id: string, data: StoreItem): void => {
+  if (isLoading.value) refreshPending = true;
   const index = items.value.findIndex((item) => item._id === id);
   if (index === -1) return;
   items.value = [...items.value.slice(0, index), data, ...items.value.slice(index + 1)];
+  if (data.status === 'error') void refresh();
 };
 
 const drop = (id: string): void => {
+  if (isLoading.value) refreshPending = true;
   const index = items.value.findIndex((item) => item._id === id);
   if (index === -1) {
     return;
@@ -243,6 +253,7 @@ const drop = (id: string): void => {
 };
 
 const upsert = (item: StoreItem): void => {
+  if (isLoading.value) refreshPending = true;
   const existingIndex = items.value.findIndex((existing) => existing._id === item._id);
 
   if (existingIndex !== -1) {
@@ -268,16 +279,12 @@ const upsert = (item: StoreItem): void => {
   pagination.value.has_next = pagination.value.page < pagination.value.total_pages;
 };
 
-const moveHandler = (
-  shouldHandle: () => boolean = () => isLoaded.value,
-): ((payload: WSEP['item_moved']) => void) => {
-  return (payload: WSEP['item_moved']): void => {
-    if ('history' !== payload.data.to || !shouldHandle()) {
-      return;
-    }
-
-    upsert(payload.data.item);
-  };
+const refresh = async (): Promise<void> => {
+  if (isLoading.value) {
+    refreshPending = true;
+  } else if (isLoaded.value) {
+    await reload({ perPage: pagination.value.per_page });
+  }
 };
 
 export const useHistoryState = () => {
@@ -292,11 +299,13 @@ export const useHistoryState = () => {
     reload,
     remove,
     retry,
+    retryItem,
+    retryLabel,
     rename,
     reset,
     update,
     drop,
     upsert,
-    moveHandler,
+    refresh,
   };
 };

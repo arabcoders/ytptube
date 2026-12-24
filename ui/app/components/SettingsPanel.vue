@@ -362,6 +362,7 @@ const isSecureContext = ref<boolean>(false);
 
 const dirtyCloseItems = computed(() => [
   { key: 'conditions', label: t('app.nav.labels.conditions') },
+  { key: 'retries', label: t('retries.title') },
   { key: 'tasks', label: t('app.nav.labels.tasks') },
   { key: 'dl-fields', label: t('common.fields') },
   { key: 'task-definitions', label: t('app.nav.labels.taskDefinitions') },

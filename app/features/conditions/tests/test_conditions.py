@@ -1,30 +1,39 @@
 from __future__ import annotations
 
+import asyncio
+from functools import partial
+from unittest.mock import Mock
+
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
+
+from app.features.conditions import router
 from app.features.conditions.repository import ConditionsRepository
+from app.features.conditions.service import Conditions
+from app.features.retries.models import ConditionRetryRule, RetryRuleModel
+from app.library.encoder import Encoder
 from app.library.sqlite_store import SqliteStore
-from app.tests.helpers import make_in_memory_db_path
+from app.tests.helpers import make_in_memory_db_path, url_for
 
 
 @pytest_asyncio.fixture
 async def repo():
+    Conditions._reset_singleton()
     ConditionsRepository._reset_singleton()
     SqliteStore._reset_singleton()
 
     store = SqliteStore(db_path=make_in_memory_db_path("conditions-repository"))
-    await store.get_connection()
-
-    repository = ConditionsRepository.get_instance()
-
-    yield repository
-
-    # Cleanup - close connections properly
-    await store.close()
-
-    # Reset singletons
-    ConditionsRepository._reset_singleton()
-    SqliteStore._reset_singleton()
+    try:
+        async with asyncio.timeout(10):
+            await store.get_connection()
+        yield ConditionsRepository.get_instance()
+    finally:
+        async with asyncio.timeout(10):
+            await store.close()
+        Conditions._reset_singleton()
+        ConditionsRepository._reset_singleton()
+        SqliteStore._reset_singleton()
 
 
 class TestConditionsRepository:
@@ -183,3 +192,109 @@ class TestConditionsRepository:
         all_items = await repo.all()
         assert len(all_items) == 2
         assert {item.name for item in all_items} == {"New 1", "New 2"}
+
+
+@pytest.mark.asyncio
+async def test_link_updates(repo: ConditionsRepository, test_client) -> None:
+    notify = Mock()
+    encoder = Encoder()
+    async with asyncio.timeout(10):
+        async with repo.session() as session:
+            session.add_all([RetryRuleModel(id=i, name=str(i), pattern="403") for i in (1, 2)])
+            await session.commit()
+
+        client = await test_client(
+            {
+                "condition_add": partial(router.conditions_add, encoder=encoder, notify=notify),
+                "condition_patch": partial(router.conditions_update, encoder=encoder, notify=notify),
+                "condition_update": partial(router.conditions_update, encoder=encoder, notify=notify),
+            }
+        )
+        payload = {"name": "One", "filter": "retry_attempt = 1", "extras": {"set_preset": "backup"}}
+        created = await client.post(url_for("condition_add"), json={**payload, "retry_rules": [2, 1]})
+        assert created.status == 200
+        item = await created.json()
+        assert item["retry_rules"] == [1, 2]
+        page, *_ = await repo.list_paginated(1, 5)
+        assert page[0].retry_rules == [1, 2]
+        path = url_for("condition_patch", id=str(item["id"]))
+        edited = await client.patch(path, json={"priority": 9})
+        assert (await edited.json())["retry_rules"] == [1, 2]
+        for invalid in ([1, 99], [1, 1], [True], [-1], ["2"], None):
+            rejected = await client.patch(path, json={"retry_rules": invalid, "name": "Rejected"})
+            assert rejected.status == 400
+            assert "retry_rules" in str((await rejected.json())["detail"])
+        assert notify.emit.call_count == 2
+        saved = await repo.get(item["id"])
+        assert saved and saved.name == "One" and saved.retry_rules == [1, 2]
+        edited = await client.patch(path, json={"retry_rules": [2]})
+        assert (await edited.json())["retry_rules"] == [2]
+        replaced = await client.put(path, json=payload)
+        assert (await replaced.json())["retry_rules"] == [2]
+        saved = await client.post(url_for("condition_add"), json={**payload, "id": item["id"]})
+        assert (await saved.json())["retry_rules"] == [2]
+        replaced = await client.put(path, json={**payload, "retry_rules": []})
+        assert (await replaced.json())["retry_rules"] == []
+        await repo.update(item["id"], {"retry_rules": [1]})
+        deleted = await repo.delete(item["id"])
+        assert deleted.retry_rules == [1]
+        async with repo.session() as session:
+            assert not (await session.scalars(select(ConditionRetryRule))).all()
+
+
+@pytest.mark.asyncio
+async def test_retry_matching(repo: ConditionsRepository) -> None:
+    async with asyncio.timeout(10):
+        async with repo.session() as session:
+            session.add(RetryRuleModel(id=1, name="Network", pattern="403"))
+            await session.commit()
+
+        await repo.create({"name": "Ordinary", "filter": "duration > 20"})
+        await repo.create({"name": "No context", "filter": "retry_attempt", "priority": 10})
+        linked = {"retry_rules": [1], "priority": 20}
+        first = await repo.create({**linked, "name": "First", "filter": "retry_attempt = 1"})
+        await repo.create({**linked, "name": "Later", "filter": "retry_attempt >= 2"})
+        await repo.create({**linked, "name": "Deferred", "filter": "!title", "priority": 30})
+        service = Conditions.get_instance()
+        info = {"duration": 30, "retry_attempt": 1}
+        ordinary = await service.match(info)
+        assert ordinary and ordinary.name == "Ordinary"
+        assert await service.single_match(first.id, info) is None
+        assert await service.match(info, retry_rule_id=2, incomplete=True) is None
+        for ignored in ([first.id], ["First"], ["*"]):
+            assert await service.match(info, ignore_conditions=ignored, retry_rule_id=1, incomplete=True) is None
+        for attempt, name in [(1, "First"), (2, "Later")]:
+            info["retry_attempt"] = attempt
+            match = await service.match(info, retry_rule_id=1, incomplete=True)
+            assert match and match.name == name
+
+
+@pytest.mark.asyncio
+async def test_retry_sample(test_client) -> None:
+    async with asyncio.timeout(10):
+        handler = partial(router.conditions_test, encoder=Encoder(), cache=None, config=None)
+        client = await test_client({"condition_test": handler})
+        sample = {
+            "condition": "retry_attempt = 2 & retry_limit = 3 & retry_error *= 'HTTP Error 403' & retry_rule = Network",
+            "retry_attempt": 2,
+            "retry_limit": 3,
+            "retry_error": "HTTP Error 403 sensitive details",
+            "retry_rule": "Network",
+        }
+        response = await client.post(url_for("condition_test"), json=sample)
+        result = await response.json()
+        assert result["status"] is True
+        assert "sensitive" not in str(result)
+        sample["condition"] = "extractor = example & extractor_key = Example & url ^= 'https://example.com/'"
+        sample["extractor"] = "Example"
+        sample["url"] = "https://example.com/video?token=sensitive"
+        response = await client.post(url_for("condition_test"), json=sample)
+        result = await response.json()
+        assert result["status"] is True
+        assert "sensitive" not in str(result)
+        sample["condition"] = "extractor = example & !duration"
+        response = await client.post(url_for("condition_test"), json=sample)
+        assert (await response.json())["status"] is False
+        sample["retry_attempt"] = 0
+        response = await client.post(url_for("condition_test"), json=sample)
+        assert response.status == 400

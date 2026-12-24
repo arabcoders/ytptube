@@ -3,13 +3,12 @@ import logging
 import re
 import time
 import uuid
-from numbers import Number
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yt_dlp.utils
 
-from app.features.conditions.service import Conditions
+from app.features.conditions.service import Conditions, ignored_identifiers
 from app.features.downloads.items import ItemDTO
 from app.features.presets.service import Presets
 from app.features.ytdlp.extractor import fetch_info
@@ -20,11 +19,11 @@ from app.library.logging import get_logger
 from app.library.Utils import create_cookies_file, merge_dict
 
 from .core import Download
-from .monitors import retry_cli
 from .playlist_processor import process_playlist
 from .video_processor import LIGHT_EXTRACT_KEY, add_video
 
 if TYPE_CHECKING:
+    from app.features.conditions.models import ConditionModel
     from app.features.downloads.items import Item
     from app.features.presets.schemas import Preset
 
@@ -80,26 +79,9 @@ def _is_youtube(item: "Item") -> bool:
     return bool(YOUTUBE_URL_RE.match(str(item.url or "")))
 
 
-def _get_ignored_conditions(extras: dict | None) -> list[str]:
-    if not extras or not isinstance(extras, dict):
-        return []
-
-    ignore_conditions = extras.get("ignore_conditions")
-    if not isinstance(ignore_conditions, list):
-        return []
-
-    ignored: list[str] = []
-    for value in ignore_conditions:
-        if isinstance(value, bool) or not isinstance(value, (str, Number)):
-            continue
-
-        identifier = str(value).strip()
-        if not identifier:
-            continue
-
-        ignored.append(identifier)
-
-    return ignored
+def get_ignored_conditions(extras: dict | None) -> list[str]:
+    values = extras.get("ignore_conditions") if isinstance(extras, dict) else None
+    return ignored_identifiers(values) if isinstance(values, list) else []
 
 
 def _task_ignored_logs(item: "Item") -> list[str] | None:
@@ -250,6 +232,7 @@ async def add(
                         preset=item.preset,
                         folder=item.folder,
                         status="skip",
+                        _retry=item._retry,
                         cookies=item.cookies,
                         template=item.template,
                         msg="URL is already downloaded.",
@@ -279,9 +262,9 @@ async def add(
 
         started: float = time.perf_counter()
 
-        if item.cookies:
+        if cookies := item._retry.get("cookies") or item.cookies:
             try:
-                yt_conf["cookiefile"] = str(create_cookies_file(item.cookies, cookie_file))
+                yt_conf["cookiefile"] = str(create_cookies_file(cookies, cookie_file))
             except Exception as e:
                 msg = f"Failed to create cookie file for '{item.url}'. '{e!s}'."
                 LOG.exception(
@@ -307,17 +290,24 @@ async def add(
                         "preset": item.preset,
                         "has_cookies": bool(yt_conf.get("cookiefile")),
                         "pre_extracted": True,
-                        "ytdlp_opts": yt_conf.copy(),
+                        "ytdlp_opts": {} if item._retry else yt_conf.copy(),
                     }
                 },
             )
 
+        ignored_conditions = get_ignored_conditions(item.extras)
         if not entry and not item.requeued:
-            condition = await Conditions.get_instance().match_url(
-                item.url, ignore_conditions=_get_ignored_conditions(item.extras)
-            )
+            condition = await Conditions.get_instance().match_url(item.url, ignore_conditions=ignored_conditions)
             if condition and condition.cli:
-                yt_conf = YTDLPOpts.get_instance().add(yt_conf).add_cli(condition.cli, from_user=True).get_all()
+                if item._retry:
+                    options = item.get_ytdlp_opts(condition.cli)
+                    if cookies:
+                        options.add({"cookiefile": str(cookie_file)})
+                    yt_conf = options.get_all()
+                    if item._retry.get("cookies"):
+                        yt_conf["cookiefile"] = str(cookie_file)
+                else:
+                    yt_conf = YTDLPOpts.get_instance().add(yt_conf).add_cli(condition.cli, from_user=True).get_all()
 
         extract_conf, light_extract = _extract_config(yt_conf) if _is_youtube(item) else (yt_conf, False)
 
@@ -330,7 +320,7 @@ async def add(
                         "preset": item.preset,
                         "has_cookies": bool(yt_conf.get("cookiefile")),
                         "pre_extracted": False,
-                        "ytdlp_opts": extract_conf.copy(),
+                        "ytdlp_opts": {} if item._retry else extract_conf.copy(),
                         "light_extract": light_extract,
                     }
                 },
@@ -357,7 +347,7 @@ async def add(
                         "url": item.url,
                         "preset": item.preset,
                         "has_cookies": bool(yt_conf.get("cookiefile")),
-                        "ytdlp_opts": yt_conf.copy(),
+                        "ytdlp_opts": {} if item._retry else yt_conf.copy(),
                         "yt_dlp_logs": logs,
                     }
                 },
@@ -402,6 +392,7 @@ async def add(
                                 preset=item.preset,
                                 folder=item.folder,
                                 status="skip",
+                                _retry=item._retry,
                                 cookies=item.cookies,
                                 template=item.template,
                                 msg="URL is already downloaded.",
@@ -429,12 +420,10 @@ async def add(
                     )
                     return {"status": "error", "msg": message, "hidden": True}
 
-        ignored_conditions = _get_ignored_conditions(item.extras)
-
         if not item.requeued and (
             condition := await Conditions.get_instance().match(info=entry, ignore_conditions=ignored_conditions)
         ):
-            already.pop()
+            already.discard(item.url)
 
             display = str(entry.get("title") or entry.get("webpage_url") or entry.get("url") or item.url)
 
@@ -446,44 +435,7 @@ async def add(
             LOG.info(message)
 
             if condition.extras.get("ignore_download", False):
-                extra_msg: str = ""
-                if _archive_file and not condition.extras.get("no_archive", False) and archive_id:
-                    archive_add(_archive_file, [archive_id])
-                    extra_msg = f" and added to archive file '{_archive_file}'"
-
-                _name = str(entry.get("title") or entry.get("id") or item.url)
-                log_message = f"Ignoring download of '{_name}' as per condition '{condition.name}'{extra_msg}."
-
-                store_type, dlInfo = await queue.get_item(archive_id=archive_id)
-                if not store_type:
-                    dlInfo = Download(
-                        info=ItemDTO(
-                            id=str(entry.get("id") or item.url),
-                            title=_name,
-                            url=item.url,
-                            preset=item.preset,
-                            folder=item.folder,
-                            status="skip",
-                            cookies=item.cookies,
-                            template=item.template,
-                            msg=log_message,
-                            extras=merge_dict(item.extras, get_extras(entry)),
-                        )
-                    )
-                    await queue.done.put(dlInfo)
-
-                LOG.info(log_message)
-                queue._notify.emit(Events.LOG_INFO, data={}, title="Ignored Download", message=log_message)
-                if dlInfo is None:
-                    msg = "Download info is not available."
-                    raise RuntimeError(msg)
-                queue._notify.emit(
-                    Events.ITEM_MOVED,
-                    data={"to": "history", "preset": dlInfo.info.preset, "item": dlInfo.info},
-                    title="Download History Update",
-                    message=f"Download history updated with '{item.url}'.",
-                )
-                return {"status": "ok"}
+                return await ignore_download(queue, item, entry, condition)
 
             if condition.extras.get("set_preset") and (target_preset := condition.extras.get("set_preset")):
                 if Presets.get_instance().has(target_preset):
@@ -504,7 +456,6 @@ async def add(
                 item = item.new_with(cookies=condition_cookies)
 
             item = item.new_with(requeued=True, cli=condition.cli)
-            item.cli = retry_cli(item, queue.config)
             return await add(queue=queue, item=item, already=already)
 
         _status, _msg = ytdlp_reject(entry=entry, yt_params=yt_conf)
@@ -598,3 +549,50 @@ async def add(
                 )
 
     return await add_item(queue=queue, entry=entry, item=item, already=already, logs=logs, yt_params=yt_conf)
+
+
+async def ignore_download(
+    queue: "DownloadQueue", item: "Item", entry: dict, condition: "ConditionModel"
+) -> dict[str, str]:
+    archive_id = item.get_archive_id()
+    archive_file = item.get_archive_file()
+    extra_msg = ""
+    if archive_file and not condition.extras.get("no_archive", False) and archive_id:
+        archive_add(archive_file, [archive_id])
+        extra_msg = f" and added to archive file '{archive_file}'"
+
+    name = str(entry.get("title") or entry.get("id") or item.url)
+    message = f"Ignoring download of '{name}' as per condition '{condition.name}'{extra_msg}."
+    store_type, download = (
+        await queue.get_item(archive_id=archive_id) if archive_id else await queue.get_item(url=item.url)
+    )
+    if not store_type:
+        download = Download(
+            info=ItemDTO(
+                id=str(entry.get("id") or item.url),
+                title=name,
+                url=item.url,
+                preset=item.preset,
+                folder=item.folder,
+                status="skip",
+                _retry=item._retry,
+                cookies=item.cookies,
+                template=item.template,
+                msg=message,
+                extras=merge_dict(item.extras, get_extras(entry)),
+            )
+        )
+        await queue.done.put(download)
+
+    LOG.info(message)
+    queue._notify.emit(Events.LOG_INFO, data={}, title="Ignored Download", message=message)
+    if download is None:
+        msg = "Download info is not available."
+        raise RuntimeError(msg)
+    queue._notify.emit(
+        Events.ITEM_MOVED,
+        data={"to": "history", "preset": download.info.preset, "item": download.info},
+        title="Download History Update",
+        message=f"Download history updated with '{item.url}'.",
+    )
+    return {"status": "ok"}

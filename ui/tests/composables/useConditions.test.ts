@@ -39,6 +39,7 @@ const mockCondition: Condition = {
   enabled: true,
   priority: 10,
   description: 'Test description',
+  retry_rules: [11, 12],
 };
 
 const mockPagination: Pagination = {
@@ -54,6 +55,47 @@ describe('useConditions', () => {
   beforeEach(() => {
     successMock.mockClear();
     errorMock.mockClear();
+  });
+
+  it('remaps portable links', () => {
+    const conditions = useConditions();
+    const exported = conditions.exportCondition(
+      {
+        ...mockCondition,
+        enabled: false,
+        extras: { set_cookies: 'private', set_preset: 'backup' },
+      },
+      [
+        { id: 11, name: 'Network' },
+        { id: 12, name: 'Temporary' },
+      ],
+    );
+    expect(exported._type).toBe('retry_condition');
+    expect(exported.retry_rules).toEqual(['Network', 'Temporary']);
+    expect(exported.extras).toEqual({ set_preset: 'backup' });
+    const { item, missing } = conditions.importCondition(exported, [
+      { id: 11, name: 'Unrelated' },
+      { id: 88, name: 'Network' },
+    ]);
+    expect(item.retry_rules).toEqual([88]);
+    expect(item.enabled).toBe(false);
+    expect(missing).toEqual([{ name: 'Temporary' }]);
+  });
+
+  it('round trips legacy conditions', () => {
+    const conditions = useConditions();
+    const { retry_rules: _, ...legacy } = mockCondition;
+    const exported = conditions.exportCondition(legacy, []);
+    expect(exported._type).toBe('condition');
+    expect(exported._version).toBe('1.2');
+    expect(conditions.importCondition(exported, []).item.retry_rules).toEqual([]);
+    expect(() => conditions.importCondition({ ...legacy, _type: 'retry_condition' }, [])).toThrow();
+  });
+
+  it('rejects unavailable links', () => {
+    const conditions = useConditions();
+    expect(() => conditions.exportCondition(mockCondition, [])).toThrow();
+    expect(() => conditions.importCondition({ ...mockCondition, retry_rules: [''] }, [])).toThrow();
   });
 
   describe('loadConditions', () => {

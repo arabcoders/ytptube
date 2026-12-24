@@ -385,6 +385,25 @@ describe('data conversion helpers', () => {
     expect(utils.getRetryAt({ status: 'not_live', live_in: null, extras: {} })).toBeUndefined();
     expect(utils.getRetryAt({ status: 'finished', live_in: liveIn, extras })).toBeUndefined();
   });
+
+  it('uses retry deadlines', () => {
+    const retry = {
+      rule: { id: 1, name: 'Unavailable' },
+      attempt: 2,
+      limit: 3,
+      delay: 60,
+      fresh: false,
+      retry_at: '2026-12-01T18:01:00Z',
+    };
+    const item = { status: 'error', live_in: null, extras: {} } as const;
+    for (const status of ['waiting', 'eligible'] as const) {
+      expect(utils.getRetryAt({ ...item, retry: { ...retry, status } })).toBe(retry.retry_at);
+    }
+    for (const status of ['disabled', 'exhausted', 'unmatched'] as const) {
+      expect(utils.getRetryAt({ ...item, retry: { ...retry, status } })).toBeUndefined();
+    }
+    expect(utils.getRetryAt(item)).toBeUndefined();
+  });
 });
 
 describe('dom and browser helpers', () => {

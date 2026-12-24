@@ -149,6 +149,25 @@
             <div class="min-w-0 space-y-4">
               <div class="space-y-2 text-sm text-default">
                 <dl class="space-y-2">
+                  <div v-if="cond.retry_rules?.length" class="min-w-0 space-y-1">
+                    <dt class="flex items-center gap-1.5 text-xs text-muted">
+                      <UIcon name="i-lucide-repeat" class="size-3.5 shrink-0" aria-hidden="true" />
+                      <NuxtLink to="/retries" class="hover:text-primary hover:underline">
+                        {{ t('retries.title') }}
+                      </NuxtLink>
+                    </dt>
+                    <dd class="flex flex-wrap gap-2">
+                      <UBadge
+                        v-for="id in cond.retry_rules"
+                        :key="id"
+                        variant="soft"
+                        class="whitespace-normal wrap-anywhere"
+                      >
+                        {{ ruleLabel(id) }}
+                      </UBadge>
+                    </dd>
+                  </div>
+
                   <div class="min-w-0 space-y-1">
                     <dt class="flex items-center gap-1.5 text-xs text-muted">
                       <UIcon name="i-lucide-filter" class="size-3.5 shrink-0" aria-hidden="true" />
@@ -344,6 +363,7 @@
           :addInProgress="conditions.addInProgress.value"
           :reference="itemRef"
           :item="item as Condition"
+          :rules="rules"
           @dirty-change="(dirty) => (editorDirty = dirty)"
           @valid-change="(value) => (editorValid = value)"
           @submit="updateItem"
@@ -389,7 +409,10 @@ import { useDialog } from '~/composables/useDialog';
 import { useExpandableMeta } from '~/composables/useExpandableMeta';
 import { useConfirm } from '~/composables/useConfirm';
 import { useConditions } from '~/composables/useConditions';
+import { useRetries } from '~/composables/useRetries';
 import type { Condition } from '~/types/conditions';
+import type { RetryRule } from '~/types/retries';
+import type { WSEP } from '~/types/sockets';
 import { cleanObject, copyText, encode } from '~/utils';
 import { usePageShell } from '~/composables/usePageShell';
 const { t } = useI18n();
@@ -401,6 +424,9 @@ const toast = useNotification();
 const pageShell = usePageShell('conditions');
 const { toggleExpand, expandClass } = useExpandableMeta();
 const conditions = useConditions();
+const retries = useRetries();
+const socket = useAppSocket();
+const rules = ref<RetryRule[]>([]);
 const submission = useFormSubmit();
 const route = useRoute();
 const router = useRouter();
@@ -423,13 +449,23 @@ const massDelete = ref(false);
 
 const removeKeys = ['raw', 'toggle_description'];
 
+const ruleLabel = (id: number): string => {
+  const rule = rules.value.find((rule) => rule.id === id);
+  if (!rule) return t('conditions.missingRule', { id });
+  return rule.enabled ? rule.name : `${rule.name} (${t('common.disabled')})`;
+};
+
 const filteredItems = computed<ConditionItemWithUI[]>(() => {
   const normalizedQuery = query.value?.toLowerCase();
   if (!normalizedQuery) {
     return items.value;
   }
 
-  return items.value.filter((entry) => deepIncludes(entry, normalizedQuery, new WeakSet()));
+  return items.value.filter(
+    (entry) =>
+      deepIncludes(entry, normalizedQuery, new WeakSet()) ||
+      entry.retry_rules?.some((id) => ruleLabel(id).toLowerCase().includes(normalizedQuery)),
+  );
 });
 
 const selectableConditionIds = computed(() =>
@@ -457,6 +493,14 @@ const bulkActionGroups = computed<DropdownMenuItem[][]>(() => [
 
 const itemActionGroups = (cond: Condition): DropdownMenuItem[][] => [
   [
+    {
+      label: t('common.duplicate'),
+      icon: 'i-lucide-copy',
+      onSelect: () => {
+        const { id: _, ...copy } = cond;
+        editItem({ ...copy, name: '' });
+      },
+    },
     {
       label: t('common.exportItem'),
       icon: 'i-lucide-file-up',
@@ -535,9 +579,17 @@ const toggleFilterPanel = async (): Promise<void> => {
   filterInput.value?.inputRef?.value?.focus?.({ preventScroll: true });
 };
 
+const loadRules = async (): Promise<void> => {
+  try {
+    rules.value = await retries.all();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : t('common.unknownError'));
+  }
+};
+
 const loadContent = async (pageNumber = 1): Promise<void> => {
   page.value = pageNumber;
-  await conditions.loadConditions(pageNumber);
+  await Promise.all([conditions.loadConditions(pageNumber), loadRules()]);
   await nextTick();
   await syncPageQuery(pageNumber);
 };
@@ -664,27 +716,21 @@ const toggleEnabled = async (cond: Condition): Promise<void> => {
 };
 
 const exportItem = (cond: Condition): void => {
-  const extras = Object.fromEntries(
-    Object.entries(cond.extras || {}).filter(([key]) => key !== 'set_cookies'),
-  );
-  const exported = Object.fromEntries(
-    Object.entries(cond).filter(
-      ([key, value]) => !!value && key !== 'extras' && !['id', ...removeKeys].includes(key),
-    ),
-  );
-
-  if (Object.keys(extras).length > 0) {
-    exported.extras = extras;
+  try {
+    copyText(encode(conditions.exportCondition(cond, rules.value)));
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : t('common.unknownError'));
   }
-
-  copyText(
-    encode({
-      ...exported,
-      _type: 'condition',
-      _version: '1.2',
-    }),
-  );
 };
 
-onMounted(async () => await loadContent(page.value));
+const onConfig = ({ data }: WSEP['config_update']): void => {
+  if (data.feature === 'retries') void loadRules();
+  if (data.feature === 'conditions') void conditions.loadConditions(page.value);
+};
+
+onMounted(() => {
+  socket.on('config_update', onConfig);
+  void loadContent(page.value);
+});
+onUnmounted(() => socket.off('config_update', onConfig));
 </script>

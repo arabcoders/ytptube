@@ -208,8 +208,19 @@ class DataStore:
 
     async def put(self, value: Download, no_notify: bool = False) -> Download:
         _ = no_notify
-        if self._type == StoreType.HISTORY and value.info.status == "error":
-            value.info.extras.setdefault("retry_failed_at", time.time())
+        if self._type == StoreType.HISTORY:
+            info = value.info
+            if info._retry:
+                if info.status == "finished" and "folder" in info._retry:
+                    info.folder = info._retry["folder"]
+                    info.download_dir = value.download_dir
+                info._retry = {}
+                if info.status not in ("finished", "skip"):
+                    info._archive_file = None
+                    info.get_archive_file()
+                    info.archive_status()
+            if info.status == "error":
+                info.extras.setdefault("retry_failed_at", time.time())
         self._dict[value.info._id] = value
         await self._connection.enqueue_upsert(str(self._type), value.info.to_download_model(str(self._type)))
         return self._dict[value.info._id]

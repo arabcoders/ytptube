@@ -276,7 +276,7 @@ class YTDLPOpts:
                 data["format"] = data["format"][1:]
 
         if self._config.debug:
-            LOG.debug("Prepared final yt-dlp options.", extra={"ytdlp_options": data})
+            LOG.debug("Prepared final yt-dlp options.", extra={"option_keys": sorted(data)})
 
         return data
 

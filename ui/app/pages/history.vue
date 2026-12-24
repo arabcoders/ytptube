@@ -170,11 +170,15 @@
                   <span class="wrap-anywhere">{{ mediaProfileLabel(item) }}</span>
                 </span>
                 <span
-                  v-if="item.extras?.retry_attempt && item.extras.retry_attempt > 1"
-                  class="inline-flex items-center gap-1.5 text-warning"
+                  v-if="item.retry || (item.extras?.retry_attempt && item.extras.retry_attempt > 1)"
+                  class="inline-flex min-w-0 items-start gap-1.5 text-warning"
                 >
                   <UIcon name="i-lucide-rotate-cw" class="size-3.5 shrink-0" aria-hidden="true" />
-                  {{ t('common.retryCount', { count: item.extras.retry_attempt }) }}
+                  <span class="wrap-anywhere">{{
+                    item.retry
+                      ? retryLabel(item.retry)
+                      : t('common.retryCount', { count: item.extras?.retry_attempt })
+                  }}</span>
                 </span>
               </div>
             </div>
@@ -328,10 +332,10 @@
                 <div v-if="getRetryAt(item)" class="min-w-0 space-y-1">
                   <dt class="flex items-center gap-1.5 text-xs text-muted">
                     <UIcon name="i-lucide-calendar" class="size-3.5 shrink-0" aria-hidden="true" />
-                    {{ t('common.retry') }}
+                    {{ item.retry ? t('history.earliestRetry') : t('common.retry') }}
                   </dt>
                   <dd class="wrap-anywhere text-info">
-                    <UTooltip :text="formatDateTime(getRetryAt(item), locale)">
+                    <UTooltip :text="formatDateTime(getRetryAt(item), locale, { seconds: true })">
                       <time :datetime="getRetryAt(item)" v-rtime="getRetryAt(item)" />
                     </UTooltip>
                   </dd>
@@ -412,6 +416,16 @@
                       @click="playItem(item)"
                     />
                   </UTooltip>
+                  <UButton
+                    v-if="item.retry"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    icon="i-lucide-plus"
+                    @click="createRule(item)"
+                  >
+                    {{ t('retries.create') }}
+                  </UButton>
                   <UButton
                     v-if="showRetryAction(item)"
                     color="neutral"
@@ -606,9 +620,9 @@ import { useDirtyCloseGuard } from '~/composables/useDirtyCloseGuard';
 import { useDialog } from '~/composables/useDialog';
 import { downloadTitleTooltip, useDownloadTitle } from '~/composables/useDownloadTitle';
 import { copyDownloadCommand } from '~/utils/copyDownloadCommand';
-import { useAppSocket } from '~/composables/useAppSocket';
 import { useExpandableMeta } from '~/composables/useExpandableMeta';
 import { useHistoryState } from '~/composables/useHistoryState';
+import { useRetries } from '~/composables/useRetries';
 import { useHistoryNfo } from '~/composables/useHistoryNfo';
 import { useMediaQuery } from '~/composables/useMediaQuery';
 import { useWebShare } from '~/composables/useWebShare';
@@ -641,7 +655,6 @@ import type { ToolboxJob } from '~/types/toolbox';
 const { locale, t } = useI18n();
 
 const config = useYtpConfig();
-const socketStore = useAppSocket();
 const toast = useNotification();
 const box = useConfirm();
 const { confirmDialog, promptDialog } = useDialog();
@@ -665,8 +678,11 @@ const {
   remove,
   retry,
   rename,
-  moveHandler,
+  retryLabel,
+  reset,
+  retryItem,
 } = useHistoryState();
+const { createRule } = useRetries();
 const {
   isGenerating: isGeneratingNfo,
   generateNfo: generateNfoRequest,
@@ -708,16 +724,10 @@ const paginationInfo = computed(() => ({
   isLoaded: isLoaded.value,
 }));
 
-const handleHistoryItemMoved = moveHandler();
-
 onMounted(async () => {
-  socketStore.on('item_moved', handleHistoryItemMoved);
   await load(1, { order: 'DESC', perPage: config.app.default_pagination });
 });
-
-onBeforeUnmount(() => {
-  socketStore.off('item_moved', handleHistoryItemMoved);
-});
+onBeforeUnmount(reset);
 
 watch(showFilter, () => {
   if (!showFilter.value) {
@@ -1282,11 +1292,6 @@ const removeItem = async (item: StoreItem): Promise<void> => {
     selectedElms.value = selectedElms.value.filter((entry) => entry !== item._id);
   }
 
-  await reload({ order: 'DESC', perPage: config.app.default_pagination });
-};
-
-const retryItem = async (item: StoreItem): Promise<void> => {
-  await retry({ ids: [item._id] });
   await reload({ order: 'DESC', perPage: config.app.default_pagination });
 };
 

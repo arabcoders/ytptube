@@ -1,3 +1,4 @@
+import re
 from collections import OrderedDict
 from typing import Any
 
@@ -5,10 +6,11 @@ from aiohttp import web
 from aiohttp.web import Request, Response
 from pydantic import ValidationError
 
-from app.features.conditions.schemas import Condition, ConditionList, ConditionPatch
-from app.features.conditions.service import Conditions
+from app.features.conditions.schemas import Condition, ConditionList, ConditionPatch, RetrySample
+from app.features.conditions.service import RETRY_FIELDS, Conditions
 from app.features.core.schemas import CEAction, CEFeature, ConfigEvent, Pagination
 from app.features.core.utils import api_error_response, build_pagination, format_validation_errors, normalize_pagination
+from app.features.ytdlp.mini_filter import MiniFilter, match_str
 from app.library.cache import Cache
 from app.library.config import Config
 from app.library.encoder import Encoder
@@ -26,6 +28,37 @@ def _model(model: Any) -> Condition:
 
 def _serialize(model: Any) -> dict:
     return _model(model).model_dump()
+
+
+def _retry_test(params: dict) -> Response:
+    try:
+        sample = RetrySample.model_validate(params)
+    except ValidationError as exc:
+        return api_error_response(
+            "Failed to validate retry sample.",
+            code="VALIDATION_FAILED",
+            status=web.HTTPBadRequest.status_code,
+            detail=format_validation_errors(exc),
+        )
+
+    info = sample.model_dump(include=set(RETRY_FIELDS))
+    if sample.extractor:
+        info.update(extractor=sample.extractor.casefold(), extractor_key=sample.extractor, ie_key=sample.extractor)
+
+    try:
+        if sample.url:
+            validate_url(sample.url)
+            info.update(url=sample.url, webpage_url=sample.url, original_url=sample.url)
+        status = MiniFilter(sample.condition).evaluate(info, incomplete=True)
+    except (ValueError, TypeError, SyntaxError, re.error):
+        return api_error_response(
+            "Failed to evaluate the retry sample.",
+            code="INVALID",
+            status=web.HTTPBadRequest.status_code,
+        )
+
+    data = sample.model_dump(exclude={"condition", "url", "retry_error"})
+    return web.json_response({"status": status, "condition": sample.condition, "data": data})
 
 
 @route("GET", "api/conditions/", name="conditions_list")
@@ -78,6 +111,9 @@ async def conditions_test(request: Request, encoder: Encoder, cache: Cache, conf
             code="BAD_REQUEST",
             status=web.HTTPBadRequest.status_code,
         )
+
+    if not RETRY_FIELDS.isdisjoint(params):
+        return _retry_test(params)
 
     if not (url := params.get("url")):
         return api_error_response(
@@ -158,8 +194,6 @@ async def conditions_test(request: Request, encoder: Encoder, cache: Cache, conf
         )
 
     try:
-        from app.features.ytdlp.mini_filter import match_str
-
         status: bool = match_str(cond, data)
     except Exception as e:
         LOG.exception(
@@ -226,7 +260,7 @@ async def conditions_add(request: Request, encoder: Encoder, notify: EventBus) -
         )
 
     try:
-        saved = _serialize(await Conditions.get_instance().save(item=item.model_dump()))
+        saved = _serialize(await Conditions.get_instance().save(item))
     except ValueError as exc:
         return api_error_response(
             str(exc),
@@ -311,93 +345,10 @@ async def conditions_delete(request: Request, encoder: Encoder, notify: EventBus
 
 
 @route("PATCH", r"api/conditions/{id:\d+}", name="condition_patch")
-async def conditions_patch(request: Request, encoder: Encoder, notify: EventBus) -> Response:
-    """
-    Patch Condition.
-
-    Args:
-        request (Request): The request object.
-        encoder (Encoder): The encoder instance.
-        notify (EventBus): The event bus instance.
-
-    Returns:
-        Response: The response object.
-
-    """
-    if not (id := request.match_info.get("id")):
-        return api_error_response(
-            "ID required",
-            code="BAD_REQUEST",
-            status=web.HTTPBadRequest.status_code,
-        )
-
-    if not (model := await Conditions.get_instance().get(id)):
-        return api_error_response(
-            "Condition not found",
-            code="NOT_FOUND",
-            status=web.HTTPNotFound.status_code,
-            params={"resource": "api.resources.condition"},
-        )
-
-    data = await request.json()
-
-    if not isinstance(data, dict):
-        return api_error_response(
-            "Invalid request body expecting list with dicts.",
-            code="BAD_REQUEST",
-            status=web.HTTPBadRequest.status_code,
-        )
-
-    service = Conditions.get_instance()
-
-    try:
-        validated = ConditionPatch.model_validate(data)
-    except ValidationError as exc:
-        return api_error_response(
-            "Failed to validate condition.",
-            code="VALIDATION_FAILED",
-            status=web.HTTPBadRequest.status_code,
-            params={"resource": "api.resources.condition"},
-            detail=format_validation_errors(exc),
-        )
-
-    if validated.name and await service._repo.get_by_name(validated.name, exclude_id=model.id):
-        return api_error_response(
-            f"Condition with name '{validated.name}' already exists.",
-            code="ALREADY_EXISTS",
-            status=web.HTTPConflict.status_code,
-            params={"resource": "api.resources.condition", "field": "api.fields.name"},
-        )
-
-    updated = _serialize(await service._repo.update(model.id, validated.model_dump(exclude_unset=True)))
-    notify.emit(
-        Events.CONFIG_UPDATE, data=ConfigEvent(feature=CEFeature.CONDITIONS, action=CEAction.UPDATE, data=updated)
-    )
-    return web.json_response(data=updated, status=web.HTTPOk.status_code, dumps=encoder.encode)
-
-
 @route("PUT", r"api/conditions/{id:\d+}", name="condition_update")
 async def conditions_update(request: Request, encoder: Encoder, notify: EventBus) -> Response:
-    """
-    Update Condition.
-
-    Args:
-        request (Request): The request object.
-        encoder (Encoder): The encoder instance.
-        notify (EventBus): The event bus instance.
-
-    Returns:
-        Response: The response object.
-
-    """
-    if not (id := request.match_info.get("id")):
-        return api_error_response(
-            "ID required",
-            code="BAD_REQUEST",
-            status=web.HTTPBadRequest.status_code,
-        )
-
-    if not (model := await Conditions.get_instance().get(id)):
+    service = Conditions.get_instance()
+    if not (model := await service.get(request.match_info["id"])):
         return api_error_response(
             "Condition not found",
             code="NOT_FOUND",
@@ -414,10 +365,8 @@ async def conditions_update(request: Request, encoder: Encoder, notify: EventBus
             status=web.HTTPBadRequest.status_code,
         )
 
-    service = Conditions.get_instance()
-
     try:
-        validated = Condition.model_validate(data)
+        validated = (ConditionPatch if request.method == "PATCH" else Condition).model_validate(data)
     except ValidationError as exc:
         return api_error_response(
             "Failed to validate condition.",
@@ -435,7 +384,16 @@ async def conditions_update(request: Request, encoder: Encoder, notify: EventBus
             params={"resource": "api.resources.condition", "field": "api.fields.name"},
         )
 
-    updated = _serialize(await service._repo.update(model.id, validated.model_dump(exclude_unset=True)))
+    try:
+        updated = _serialize(await service._repo.update(model.id, validated.model_dump(exclude_unset=True)))
+    except ValueError as exc:
+        return api_error_response(
+            str(exc),
+            code="INVALID",
+            status=web.HTTPBadRequest.status_code,
+            params={"resource": "api.resources.condition"},
+            detail=str(exc),
+        )
     notify.emit(
         Events.CONFIG_UPDATE, data=ConfigEvent(feature=CEFeature.CONDITIONS, action=CEAction.UPDATE, data=updated)
     )

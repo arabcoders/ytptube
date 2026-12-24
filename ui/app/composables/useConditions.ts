@@ -7,7 +7,10 @@ import type {
   ConditionTestRequest,
   ConditionTestResponse,
   Pagination,
+  PortableCondition,
+  RuleMapping,
 } from '~/types/conditions';
+import type { RetryRule } from '~/types/retries';
 import type { APIResponse } from '~/types/responses';
 
 const conditions = ref<Array<Condition>>([]);
@@ -27,6 +30,49 @@ const throwInstead = ref(false);
 
 const { $i18n } = useNuxtApp();
 const t = $i18n?.t ?? ((key: string) => key);
+
+type Rule = Pick<RetryRule, 'id' | 'name'>;
+
+const exportCondition = (condition: Condition, rules: Rule[]) => {
+  const { name, filter, description, priority, enabled, cli, extras, retry_rules = [] } = condition;
+  return {
+    _type: retry_rules.length ? 'retry_condition' : 'condition',
+    _version: retry_rules.length ? '1.3' : '1.2',
+    name,
+    filter,
+    description,
+    priority,
+    enabled,
+    cli,
+    extras: Object.fromEntries(Object.entries(extras).filter(([key]) => key !== 'set_cookies')),
+    retry_rules: retry_rules.length
+      ? retry_rules.map((id) => {
+          const rule = rules.find((rule) => rule.id === id);
+          if (!rule) throw new Error(t('conditions.missingRule', { id }));
+          return rule.name;
+        })
+      : undefined,
+  };
+};
+
+const importCondition = (item: PortableCondition, rules: Rule[]) => {
+  const { name, filter, description, priority, enabled, cli, extras, retry_rules = [] } = item;
+  const missing: RuleMapping[] = [];
+  const ids: number[] = [];
+  if (!Array.isArray(retry_rules) || (item._type === 'retry_condition' && !retry_rules.length)) {
+    throw new Error(t('conditions.invalidLinks'));
+  }
+  for (const link of retry_rules) {
+    if (typeof link !== 'string' || !link.trim()) throw new Error(t('conditions.invalidLinks'));
+    const rule = rules.find((rule) => rule.name === link);
+    if (rule) ids.push(rule.id);
+    else missing.push({ name: link });
+  }
+  return {
+    item: { name, filter, description, priority, enabled, cli, extras, retry_rules: ids },
+    missing,
+  };
+};
 
 const sortConditions = (items: Array<Condition>): Array<Condition> => {
   return [...items].sort((a, b) => {
@@ -308,6 +354,8 @@ export const useConditions = () => ({
   patchCondition,
   deleteCondition,
   testCondition,
+  exportCondition,
+  importCondition,
   clearError,
   throwInstead,
 });

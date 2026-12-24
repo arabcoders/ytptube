@@ -68,7 +68,7 @@ export type WebSocketClientEmits = {
 
 type ConfigUpdateAction = 'create' | 'update' | 'delete' | 'replace';
 
-type ConfigFeature = 'presets' | 'dl_fields' | 'conditions';
+type ConfigFeature = 'presets' | 'dl_fields' | 'conditions' | 'retries' | 'settings';
 
 type ConfigUpdatePayload<T = unknown> = {
   feature: ConfigFeature;

@@ -67,6 +67,7 @@
     "errorTitle": "出现问题"
   },
   "common": {
+    "duplicate": "创建副本",
     "operation": "操作",
     "failed": "失败",
     "interrupted": "已中断",
@@ -950,6 +951,8 @@
   },
   "history": {
     "description": "以往的下载请求。",
+    "retryAttempts": "已重试：{used}/{limit} 次",
+    "earliestRetry": "最早重试时间",
     "sizeStarts": "大小/开始次数",
     "downloadSkipped": "下载已跳过",
     "premiered": "已首映",
@@ -1089,6 +1092,11 @@
     "associatedOption": "关联选项"
   },
   "conditions": {
+    "retryHelp": "选择规则后，此条件仅在这些规则触发自动重试时生效。",
+    "missingRule": "重试规则 {id} 不可用。",
+    "invalidLinks": "导入数据必须按名称列出重试规则。",
+    "mapRule": "选择替代“{name}”的规则",
+    "retryTest": "此测试仅使用示例数据，不会访问网址，因此网址可留空。",
     "description": "对返回的信息运行 yt-dlp 自定义匹配筛选器并应用选项。",
     "condition": "条件",
     "extras": "额外项",
@@ -1097,6 +1105,37 @@
     "info3": "例如，我关注某个特定频道，该频道有时会对某些视频进行地区锁定，通过使用以下筛选器我能够绕过它 <code>availability = 'needs_auth' &amp; channel_id = 'channel_id'</code>。并为该特定视频设置代理，同时让其余视频正常下载。",
     "info4": "筛选器所应用的数据与 yt-dlp 返回的数据相同，只需点击信息按钮，查看数据以构建您的筛选器。如果筛选器是否匹配，您将获得即时反馈。",
     "priorityPlaceholder": "0（越高 = 越靠前）"
+  },
+  "retries": {
+    "title": "重试规则",
+    "description": "选择哪些下载错误会触发自动重试，并设置等待时间。",
+    "defaults": "全局重试默认值",
+    "locked": "由 {variable} 锁定",
+    "saved": "已保存重试默认值。",
+    "attempts": "最大重试次数",
+    "globalHelp": "设为 0 会关闭所有规则的自动重试。",
+    "delay": "等待时间",
+    "fresh": "最后一次重试时从头下载",
+    "freshAttempt": "本次重试时从头下载",
+    "rule": "重试规则",
+    "create": "创建重试规则",
+    "linked": "删除此规则前，请先在以下条件中移除或替换对此规则的引用：{names}。",
+    "regex": "正则表达式",
+    "pattern": "错误匹配模式",
+    "patternHelp": "保存前请移除匹配模式中的敏感信息。",
+    "attemptsHelp": "留空使用默认值，设为 0 则关闭此规则的重试。",
+    "repeat": "用英文逗号分隔等待时间，最后一个值会重复使用。",
+    "precedence": "优先级最高的规则生效。优先级相同时，先选本次重试等待时间最长的规则，再选 ID 最小的规则。",
+    "testDraft": "将草稿与已保存的规则一起测试",
+    "attempt": "第几次重试",
+    "draft": "草稿",
+    "status": {
+      "waiting": "等待自动重试",
+      "eligible": "可以自动重试",
+      "disabled": "已关闭自动重试",
+      "unmatched": "没有规则匹配此错误",
+      "exhausted": "已达到重试次数上限"
+    }
   },
   "notificationsPage": {
     "description": "根据指定的事件或预设向您的 webhook 发送通知。",

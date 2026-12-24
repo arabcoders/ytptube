@@ -34,9 +34,21 @@ type MediaProfile = {
   };
 };
 
+type HistoryRetry = {
+  rule: { id: number; name: string } | null;
+  status: 'disabled' | 'unmatched' | 'exhausted' | 'waiting' | 'eligible';
+  attempt: number;
+  limit: number;
+  delay: number;
+  fresh: boolean;
+  retry_at: string | null;
+};
+
 type StoreItem = {
   _id: string;
   error: string | null;
+  extractor?: string | null;
+  retry?: HistoryRetry;
   id: string;
   title: string;
   description: string;
@@ -98,4 +110,4 @@ type StoreItem = {
   postprocessor?: string | null;
 };
 
-export type { ItemStatus, MediaProfile, StoreItem };
+export type { HistoryRetry, ItemStatus, MediaProfile, StoreItem };

@@ -13,6 +13,7 @@ from app.features.dl_fields.service import DLFields
 from app.features.downloads.runtime.core import Download
 from app.features.downloads.runtime.queue_manager import DownloadQueue
 from app.features.presets.service import Presets
+from app.features.settings.service import Settings
 from app.library.cache import Cache
 from app.library.config import Config
 from app.library.diagnostics import collect_diagnostics, diagnostics_error_report
@@ -40,9 +41,10 @@ async def system_config(queue: DownloadQueue, config: Config, encoder: Encoder) 
         Response: The response object.
 
     """
+    retries = (await Settings.get_instance().get_group("retries"))["values"]
     return web.json_response(
         data={
-            "app": config.frontend(),
+            "app": {**config.frontend(), "retry": retries["attempts"], "retry_fresh": retries["fresh"]},
             "presets": Presets.get_instance().get_all(),
             "dl_fields": await DLFields.get_instance().get_all_serialized(),
             "paused": queue.is_paused(),

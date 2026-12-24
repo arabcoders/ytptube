@@ -2,7 +2,7 @@ import os
 from urllib.parse import quote_plus
 
 from aiohttp import web
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -117,6 +117,13 @@ class SqliteStore(metaclass=ThreadSafe):
         if self._db_path.startswith(":memory"):
             engine_options["poolclass"] = StaticPool
         self._engine = create_async_engine(db_url, **engine_options)
+
+        @event.listens_for(self._engine.sync_engine, "connect")
+        def enable_foreign_keys(connection, _) -> None:
+            cursor = connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
         try:
             self._conn = await self._engine.connect()
             version = await migrate.get_version(self._conn)
@@ -136,7 +143,6 @@ class SqliteStore(metaclass=ThreadSafe):
                 LOG.debug("Database schema version is '%s'.", version)
             await self._conn.execute(text("PRAGMA journal_mode=wal"))
             await self._conn.execute(text("PRAGMA busy_timeout=5000"))
-            await self._conn.execute(text("PRAGMA foreign_keys=ON"))
             await self._conn.commit()
             self._sessionmaker = async_sessionmaker(bind=self._engine, class_=AsyncSession, expire_on_commit=False)
         finally:

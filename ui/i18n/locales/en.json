@@ -67,6 +67,7 @@
     "errorTitle": "Something went wrong"
   },
   "common": {
+    "duplicate": "Duplicate",
     "operation": "Operation",
     "failed": "Failed",
     "interrupted": "Interrupted",
@@ -950,6 +951,8 @@
   },
   "history": {
     "description": "Past download requests.",
+    "retryAttempts": "Retries used: {used}/{limit}",
+    "earliestRetry": "Earliest retry",
     "sizeStarts": "Size/Starts",
     "downloadSkipped": "Download skipped",
     "premiered": "Premiered",
@@ -1089,6 +1092,11 @@
     "associatedOption": "Associated option"
   },
   "conditions": {
+    "retryHelp": "Link a rule to run this condition only on its automatic retries.",
+    "missingRule": "Retry rule {id} is unavailable.",
+    "invalidLinks": "The import must list retry rules by name.",
+    "mapRule": "Choose a replacement for “{name}”",
+    "retryTest": "The URL is optional and the test runs offline.",
     "description": "Run yt-dlp custom match filter on returned info and apply options.",
     "condition": "Condition",
     "extras": "Extras",
@@ -1097,6 +1105,37 @@
     "info3": "For example, i follow specific channel that sometimes region lock some videos, by using the following filter i am able to bypass it <code>availability = 'needs_auth' &amp; channel_id = 'channel_id'</code>. and set proxy for that specific video, while leaving the rest of the videos to be downloaded normally.",
     "info4": "Filters use the data returned by yt-dlp. Click the information button to inspect that data while writing a filter. The form shows whether the filter matches.",
     "priorityPlaceholder": "0 (higher = first)"
+  },
+  "retries": {
+    "title": "Retry Rules",
+    "description": "Choose which download errors trigger automatic retries and how long to wait.",
+    "defaults": "Global retry defaults",
+    "locked": "Locked by {variable}",
+    "saved": "Retry defaults saved.",
+    "attempts": "Maximum retries",
+    "globalHelp": "0 turns off automatic retries for all rules.",
+    "delay": "Delay",
+    "fresh": "Start the last retry from scratch",
+    "freshAttempt": "Start this retry from scratch",
+    "rule": "Retry rule",
+    "create": "Create retry rule",
+    "linked": "Before deleting this rule, remove or replace its links in these conditions: {names}.",
+    "regex": "Regular expression",
+    "pattern": "Error pattern",
+    "patternHelp": "Remove sensitive details before saving the pattern.",
+    "attemptsHelp": "Leave blank for the default or enter 0 to stop retries for this rule.",
+    "repeat": "Separate delays with commas. The last delay repeats.",
+    "precedence": "The highest priority wins. Ties go to the longest delay for this retry, then the lowest rule ID.",
+    "testDraft": "Test draft with saved rules",
+    "attempt": "Retry number",
+    "draft": "Draft",
+    "status": {
+      "waiting": "Waiting for automatic retry",
+      "eligible": "Eligible for automatic retry",
+      "disabled": "Automatic retries are disabled",
+      "unmatched": "No rule matches this error",
+      "exhausted": "Retry limit reached"
+    }
   },
   "notificationsPage": {
     "description": "Send notifications to your webhooks based on specified events or presets.",

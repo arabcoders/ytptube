@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from app.features.conditions.models import ConditionModel
 from app.features.conditions.service import Conditions
 from app.features.downloads.items import Item, ItemDTO
 from app.features.downloads.runtime.core import Download
@@ -13,6 +14,10 @@ from app.features.downloads.runtime.item_adder import add
 from app.features.downloads.runtime.monitors import check_retries
 from app.features.downloads.runtime.playlist_processor import process_playlist
 from app.features.downloads.runtime.queue_manager import DownloadQueue
+from app.features.downloads.store import DataStore, StoreType
+from app.features.presets.schemas import Preset
+from app.features.retries.schemas import RetryDefaults, RetryRule
+from app.features.retries.service import Policy, Retries
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +86,6 @@ async def test_url_without_extractor(url_conditions: Conditions, monkeypatch: py
 async def test_extract_condition_proxy(tmp_path: Path, url_conditions: Conditions, ignored: list[str]) -> None:
     queue = Mock(config=Mock(temp_path=str(tmp_path), ignore_archived_items=False, ytdlp_debug=False))
     item = Item(url="https://example.com/video", preset="default", extras={"ignore_conditions": ignored})
-    item.get_ytdlp_opts = Mock(return_value=Mock(get_all=Mock(return_value={})))
     item.get_archive_id = Mock(return_value=None)
     item.get_archive_file = Mock(return_value=None)
     item.is_archived = Mock(return_value=False)
@@ -107,6 +111,23 @@ async def test_extract_condition_proxy(tmp_path: Path, url_conditions: Condition
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("retry", [{}, {"fresh": True}, {"cli": "--proxy http://retry.example"}])
+async def test_url_cli_merge(tmp_path: Path, url_conditions: Conditions, retry: dict) -> None:
+    rule, _ = await url_conditions.get_all()
+    rule.cli = f"--yes-playlist --cookies {tmp_path / 'condition.txt'}"
+    item = Item(url="https://example.com/video", cli="--no-playlist", cookies="original", _retry=retry)
+    queue = Mock(config=Mock(temp_path=str(tmp_path), ytdlp_debug=False))
+    with (
+        patch("app.features.downloads.runtime.item_adder.create_cookies_file", side_effect=lambda _, path: path),
+        patch("app.features.downloads.runtime.item_adder.fetch_info", AsyncMock(return_value=(None, []))) as fetch,
+    ):
+        await asyncio.wait_for(add(queue, item), 5)
+    params = fetch.await_args_list[0].kwargs["config"]
+    assert params["noplaylist"] is True
+    assert params["cookiefile"] == str(tmp_path / "condition.txt")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("automatic", "ignored"),
     [(True, []), (False, []), (True, ["Shorts"])],
@@ -115,7 +136,20 @@ async def test_extract_condition_proxy(tmp_path: Path, url_conditions: Condition
 async def test_retry_conditions(
     tmp_path: Path, url_conditions: Conditions, *, automatic: bool, ignored: list[str]
 ) -> None:
-    _, shorts = await url_conditions.get_all()
+    rules = await url_conditions.get_all()
+    _, shorts = rules
+    rules.append(
+        ConditionModel(
+            id=3,
+            name="Retry connection",
+            enabled=True,
+            priority=20,
+            retry_rules=[1],
+            filter="retry_attempt = 1",
+            cli="--proxy http://retry.example",
+            extras={},
+        )
+    )
     shorts.name = "Shorts"
     shorts.filter = "duration & duration <= 120"
     shorts.extras = {"ignore_download": True}
@@ -130,24 +164,29 @@ async def test_retry_conditions(
     )
     items = [(info._id, Download(info=info))]
     queue = Mock(
-        config=Mock(
-            temp_path=str(tmp_path), retry=1, retry_delay=0, retry_fresh=True, retry_errors={}, ytdlp_debug=False
-        ),
+        config=Mock(temp_path=str(tmp_path), ytdlp_debug=False),
+        _retry_lock=asyncio.Lock(),
         is_paused=Mock(return_value=False),
-        clear=AsyncMock(),
+        clear=AsyncMock(return_value={info._id: "ok"}),
         get_item=AsyncMock(return_value=(None, None)),
-        done=Mock(get_many_by_status=AsyncMock(return_value=items), put=AsyncMock()),
+        done=Mock(
+            get_many_by_status=AsyncMock(return_value=items),
+            get_by_id=AsyncMock(return_value=items[0][1]),
+            put=AsyncMock(),
+        ),
     )
     queue._retry_limit = asyncio.Semaphore(1)
     queue.add = DownloadQueue.add.__get__(queue)
     entry = {"id": info.id, "title": info.title, "extractor": "example", "duration": 26}
+    policy = Policy(defaults=RetryDefaults(attempts=1, fresh=True), rules=[RetryRule(id=1, name="Test", pattern="403")])
 
     with (
+        patch.object(Retries, "policy", AsyncMock(return_value=policy)),
         patch(
             "app.features.downloads.runtime.item_adder.Presets.get_instance",
             return_value=Mock(get=Mock(return_value=None)),
         ),
-        patch("app.features.downloads.runtime.item_adder.fetch_info", new=AsyncMock(return_value=(entry, []))),
+        patch("app.features.downloads.runtime.item_adder.fetch_info", new=AsyncMock(return_value=(entry, []))) as fetch,
         patch(
             "app.features.downloads.runtime.item_adder.add_item", new=AsyncMock(return_value={"status": "ok"})
         ) as enqueue,
@@ -158,6 +197,7 @@ async def test_retry_conditions(
             else:
                 await DownloadQueue._finish_retry(queue, items)
 
+    assert fetch.await_args_list[0].kwargs["config"].get("proxy") == ("http://retry.example" if automatic else None)
     if ignored:
         enqueue.assert_awaited_once()
         params = enqueue.await_args_list[0].kwargs["yt_params"]
@@ -170,6 +210,137 @@ async def test_retry_conditions(
         assert skipped.status == "skip"
         assert skipped.extras["duration"] == 26
         assert "Shorts" in skipped.msg
+
+
+@pytest.mark.asyncio
+async def test_retry_overrides(tmp_path: Path, url_conditions: Conditions) -> None:
+    rules = await url_conditions.get_all()
+    for attempt in (1, 2):
+        rules.append(
+            ConditionModel(
+                id=attempt + 2,
+                retry_rules=[7],
+                name=f"Connection {attempt}",
+                filter=f"retry_attempt = {attempt} & retry_limit = 3",
+                priority=20,
+                enabled=True,
+                cli="--proxy http://retry1.example" if attempt == 1 else "",
+                extras={"set_cookies": "cookies-1"} if attempt == 1 else {"set_preset": "backup"},
+            )
+        )
+    info = ItemDTO(
+        url="https://example.com/video",
+        title="Video",
+        id="video",
+        folder="",
+        status="error",
+        error="Interrupted",
+        cli="--proxy http://original.example",
+        cookies="original",
+    )
+    queue = Mock(
+        config=Mock(
+            temp_path=str(tmp_path),
+            download_path=str(tmp_path),
+            ytdlp_debug=False,
+            output_template="%(title)s.%(ext)s",
+            output_template_chapter="%(title)s.%(ext)s",
+        ),
+        _retry_lock=asyncio.Lock(),
+        is_paused=Mock(return_value=False),
+        clear=AsyncMock(),
+        done=Mock(get=AsyncMock(side_effect=KeyError), get_many_by_status=AsyncMock(), put=AsyncMock()),
+        queue=Mock(get=AsyncMock(side_effect=KeyError), put=AsyncMock(side_effect=lambda item: item)),
+    )
+    queue.add = DownloadQueue.add.__get__(queue)
+    entry = {
+        "id": info.id,
+        "title": info.title,
+        "webpage_url": info.url,
+        "extractor": "example",
+        "duration": 240,
+        "formats": [{"format_id": "18"}],
+    }
+    policy = Policy(
+        defaults=RetryDefaults(attempts=3, fresh=True), rules=[RetryRule(id=7, name="Network", pattern="Interrupted")]
+    )
+    backup = Preset(
+        name="backup",
+        cli="--proxy http://retry2.example",
+        cookies="cookies-2",
+        folder="alternate",
+        template="%(id)s.%(ext)s",
+    )
+    with (
+        patch.object(Retries, "policy", AsyncMock(return_value=policy)),
+        patch(
+            "app.features.downloads.runtime.item_adder.Presets.get_instance",
+            return_value=Mock(get=Mock(side_effect=lambda name: backup if name == "backup" else None)),
+        ),
+        patch(
+            "app.features.downloads.runtime.item_adder.create_cookies_file", side_effect=lambda _, path: path
+        ) as cookies,
+        patch("app.features.downloads.runtime.item_adder.fetch_info", new=AsyncMock(return_value=(entry, []))) as fetch,
+    ):
+        for attempt in (1, 2, 3):
+            download = Download(info=info)
+            queue.done.get_many_by_status.return_value = [(info._id, download)]
+            queue.done.get_by_id = AsyncMock(return_value=download)
+            queue.clear.return_value = {info._id: "ok"}
+            await asyncio.wait_for(check_retries(queue), 5)
+            assert queue.queue.put.await_count == attempt
+            queued = queue.queue.put.await_args.args[0].info
+            assert queued.extras["retry_attempt"] == attempt
+            assert queued.cookies == "original"
+            assert f"retry{attempt}.example" not in queued.json()
+            assert "cookies-" not in queued.json()
+            assert fetch.await_count == 2 * attempt
+            assert cookies.call_args.args[0] == (f"cookies-{attempt}" if attempt < 3 else "original")
+            restored = queued.to_download_model("queue").to_item()
+            for opts in [
+                *(call.kwargs["config"] for call in fetch.await_args_list[-2:]),
+                restored.get_ytdlp_opts().get_all(),
+            ]:
+                assert opts.get("proxy") == (f"http://retry{attempt}.example" if attempt < 3 else None)
+                assert (opts.get("continuedl") is False) == (attempt == 3)
+                if attempt == 2:
+                    assert opts["paths"]["home"] == str(tmp_path / "alternate")
+                    assert opts["outtmpl"]["default"] == backup.template
+            worker = Download(info=restored)
+            assert worker.download_dir == str(tmp_path / "alternate" if attempt == 2 else tmp_path)
+            assert worker.template == (backup.template if attempt == 2 else queue.config.output_template)
+            restored.status = "error"
+            restored.error = "Interrupted"
+            await asyncio.wait_for(DataStore(StoreType.HISTORY, AsyncMock()).put(worker), 5)
+            info = restored.to_download_model("done").to_item()
+            assert not info._retry
+            assert info.folder == ""
+            assert info.template == queue.config.output_template
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("archive", ["alternate.txt", ""])
+async def test_retry_history(tmp_path: Path, archive: str) -> None:
+    override = f"--download-archive {tmp_path / archive}" if archive else "--no-download-archive"
+    with patch("app.features.downloads.items.archive_read", return_value=["example video"]):
+        info = ItemDTO(
+            id="video",
+            archive_id="example video",
+            title="Video",
+            url="https://example.com/video",
+            folder="original",
+            cli=f"--download-archive {tmp_path / 'original.txt'}",
+            extras={"retry_attempt": 1},
+            _retry={"folder": "alternate", "download_dir": str(tmp_path / "alternate"), "cli": override},
+        )
+        info.status = "finished"
+        await asyncio.wait_for(DataStore(StoreType.HISTORY, AsyncMock()).put(Download(info)), 5)
+        saved = info.to_download_model("done").to_item()
+        assert saved.folder == "alternate"
+        assert saved.download_dir == str(tmp_path / "alternate")
+        assert saved.is_archived is bool(archive)
+        assert saved.get_archive_file() == (str(tmp_path / archive) if archive else "")
+        assert saved.retry_item().get_archive_file() == str(tmp_path / "original.txt")
 
 
 class TestConditionIgnoreMatching:

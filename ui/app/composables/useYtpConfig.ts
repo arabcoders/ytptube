@@ -3,6 +3,7 @@ import { useStorage } from '@vueuse/core';
 import type { ConfigState } from '~/types/config';
 import type { DLField } from '~/types/dl_fields';
 import type { Preset } from '~/types/presets';
+import type { RetryDefaults } from '~/types/retries';
 import type { ConfigFeature, ConfigUpdateAction } from '~/types/sockets';
 import { request } from '~/utils';
 
@@ -138,6 +139,15 @@ const setAll = (data: Record<string, any>) => {
 };
 
 const patch = (feature: ConfigFeature, action: ConfigUpdateAction, data: unknown): void => {
+  if ('settings' === feature) {
+    const { group, values } = data as { group: string; values: RetryDefaults };
+    if ('retries' === group) {
+      state.app.retry = values.attempts;
+      state.app.retry_fresh = values.fresh;
+    }
+    return;
+  }
+
   const supportedFeatures: ConfigFeature[] = ['dl_fields', 'presets'];
 
   if (!supportedFeatures.includes(feature)) {

@@ -616,8 +616,18 @@ const isDownloadSkipped = (
   item: Pick<StoreItem, 'status' | 'download_skipped'> | null | undefined,
 ): boolean => Boolean(item && item.status === 'finished' && item.download_skipped);
 
-const getRetryAt = (item: Pick<StoreItem, 'status' | 'live_in' | 'extras'>): string | undefined =>
-  item.status === 'not_live' ? item.live_in || item.extras?.release_in : undefined;
+const getRetryAt = (
+  item: Pick<StoreItem, 'status' | 'live_in' | 'extras' | 'retry'>,
+): string | undefined => {
+  if (item.status === 'not_live') return item.live_in || item.extras?.release_in;
+  if (
+    item.status === 'error' &&
+    (item.retry?.status === 'waiting' || item.retry?.status === 'eligible')
+  ) {
+    return item.retry.retry_at ?? undefined;
+  }
+  return undefined;
+};
 
 /**
  * Recursively test if a value (including nested objects/arrays) contains a query string.

@@ -108,39 +108,50 @@ to using **max concurrent downloads** field in preset add/edit form.
 
 ## How do I retry downloads for specific errors?
 
-Set `YTP_RETRY` to the number of automatic retry attempts for failed non-live downloads. The default, `0`,
-turns retries off. YTPTube recognizes HTTP errors `403`, `410`, and `416`, and errors that contain `bytes read`.
+Set **Maximum retries** under **Configuration > Retry Rules**. The default, `0`, disables all automatic retries.
+The initial rules match `HTTP Error 403`, `HTTP Error 410`, `HTTP Error 416`, and `bytes read`.
 
-Set `YTP_RETRY_DELAY` to the number of seconds to wait after each failure. YTPTube checks for retries once a minute.
-With the default delay of `0`, a failed download can retry at the next check. The wait survives restarts.
-You can retry a download immediately from History.
+Enter part of the error message in **Error pattern** or turn on **Regular expression**. Both ignore case.
+Leave **Extractor** blank for all sites or enter a yt-dlp extractor key to limit the rule to one site.
 
-To add more retry rules, edit `config.toml` in your configuration directory (`/config` in Docker by default).
-Restart YTPTube to load the file.
+For example, set **Maximum retries** to `3` and add a rule for `HTTP Error 503` with delays of `60, 300, 900` seconds.
+YTPTube waits 1 minute after the first failure, 5 minutes after the second, then 15 minutes after each later failure.
+Leave the delays blank to use the global delay. A delay of `0` allows a retry at the next check.
 
-```toml
-[downloads.retry_errors]
-global = [
-  "Connection reset by peer",
-  { regex = 'HTTP Error 50[234]\b', delay = [60, 300, 900] },
-]
-example = [{ contains = "Service temporarily unavailable", delay = 600 }]
-```
+Each rule can override the global retry limit and whether the last retry starts from scratch.
+Set the limit to `0` on a rule to disable retries for matching errors.
 
-Rules under `global` apply to all sites. For site-specific rules, replace `example` with the site's yt-dlp extractor key.
-YTPTube compares the saved error with the built-in rules, the global rules, and the rules for that extractor.
-Use a string or `contains` for literal text and `regex` for a regular expression. Both ignore case and require nonblank text.
-Single quotes preserve backslashes in regular expressions.
+YTPTube checks failed non-live downloads once a minute. **History** shows the earliest retry time. The wait survives restarts.
+Changing the rule or error does not reset the count. You can retry immediately from **History** without using an automatic attempt.
 
-Specify `delay` in whole seconds. Use `0` for no extra wait.
+## Which retry rule applies if several match?
 
-* A single value applies to every retry. For example, `delay = 600` waits 10 minutes after each failure.
-* A list sets the wait for each retry. With `[60, 300, 900]`, YTPTube waits 1 minute before the first retry,
-  5 minutes before the second, and 15 minutes before each later retry.
+The highest priority wins. Ties use the longest delay for that retry, then the lowest rule ID.
+In **Retry Rules**, select **Test** and enter the error and retry number. The first retry is `1`.
+To check an unsaved change, select **Test draft with saved rules** in the editor. Neither test starts a download.
 
-The retry number applies to the download, even if the error changes.
-Built-in rules and rules without `delay` use `YTP_RETRY_DELAY`. If several rules match, the longest wait applies.
-If `YTP_RETRY_FRESH=true`, the last retry starts from scratch.
+## How do I use a different preset for one retry?
+
+In **Conditions**, select the retry rule, set the filter to `retry_attempt = 2` and choose a preset.
+YTPTube uses that preset for metadata and download on the second automatic retry only.
+You can also filter by `retry_limit`, `retry_error` and `retry_rule`.
+The filter test uses your sample values without fetching the URL.
+
+Linked conditions run only on automatic retries for the selected rules. YTPTube checks higher-priority conditions first.
+Cookies set on the condition override the preset’s cookies. Ordinary conditions can still skip a download.
+
+Before deleting a rule, remove or replace it in each linked condition.
+Removing the last rule from a condition makes it an ordinary condition.
+
+## What happens to my retry settings on upgrade?
+
+Back up the database and configuration together. To roll back, restore both with the previous release.
+YTPTube imports `[downloads.retry_errors]` from `config.toml` once, then renames it to `[downloads.retry_errors_backup]`.
+If YTPTube cannot rename the section, it keeps the file unchanged and skips the import on later starts.
+If the import fails, correct the reported field and restart. After import, edit the rules in **Retry Rules**.
+
+`YTP_RETRY`, `YTP_RETRY_DELAY` and `YTP_RETRY_FRESH` override their respective defaults and lock those fields in the UI.
+Remove the variable and restart to use the saved value again.
 
 ## How do I run Toolbox tools after a download?
 

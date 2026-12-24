@@ -167,6 +167,15 @@ const NavItems: Array<NavDefinition> = [
     matchPath: '/conditions',
   },
   {
+    id: 'retries',
+    section: 'configuration',
+    group: 'configuration',
+    label: 'retries.title',
+    description: 'retries.description',
+    icon: 'i-lucide-repeat',
+    to: '/retries',
+  },
+  {
     id: 'notifications',
     section: 'configuration',
     group: 'configuration',

@@ -482,7 +482,10 @@ const connect = (): void => {
   connectionOwner = attempt;
 };
 
-on('connect', () => getConfig().loadConfig(false));
+on('connect', () => {
+  void getConfig().loadConfig(false);
+  void getHistoryState().refresh();
+});
 
 on('connected', () => {
   getConfig().loadConfig(false);
@@ -579,9 +582,7 @@ on('item_deleted', (data: WSEP['item_deleted']) => {
   const id = data.data._id;
 
   const historyState = getHistoryState();
-  if (historyState.isLoaded.value) {
-    historyState.drop(id);
-  }
+  historyState.drop(id);
 
   if (!queueState.isLoaded()) {
     return;
@@ -609,9 +610,7 @@ on('item_updated', (data: WSEP['item_updated']) => {
 
   const historyState = getHistoryState();
 
-  if (historyState.isLoaded.value) {
-    historyState.update(data.data._id, data.data);
-  }
+  historyState.update(data.data._id, data.data);
 });
 
 on('item_progress', (data: WSEP['item_progress']) => {
@@ -627,6 +626,12 @@ on('item_moved', (data: WSEP['item_moved']) => {
   const queueState = getQueueState();
   const to = data.data.to;
   const id = data.data.item._id;
+
+  if (to === 'history') {
+    const history = getHistoryState();
+    if (history.isLoading.value || data.data.item.status === 'error') void history.refresh();
+    else if (history.isLoaded.value) history.upsert(data.data.item);
+  }
 
   if (!queueState.isLoaded()) {
     return;
@@ -676,6 +681,9 @@ on('config_update', (data: WSEP['config_update']) => {
     return;
   }
   config.patch(configUpdate.feature, configUpdate.action, configUpdate.data);
+  if (configUpdate.feature === 'settings' || configUpdate.feature === 'retries') {
+    void getHistoryState().refresh();
+  }
 });
 
 const appSocketApi = proxyRefs({

@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from numbers import Number
 
 from aiohttp import web
 
@@ -13,29 +14,21 @@ from app.library.Singleton import Singleton
 
 LOG = get_logger()
 
+RETRY_FIELDS = frozenset({"retry_attempt", "retry_limit", "retry_error", "retry_rule"})
 
-def _ignored_identifiers(ignore_conditions: Iterable[str | int | float] | None) -> tuple[set[str], bool]:
-    ignored: set[str] = set()
-    ignore_all = False
 
-    if not ignore_conditions:
-        return ignored, ignore_all
+def _ordinary_info(info: dict) -> dict:
+    if RETRY_FIELDS.isdisjoint(info):
+        return info
+    return {key: value for key, value in info.items() if key not in RETRY_FIELDS}
 
-    for value in ignore_conditions:
-        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
-            continue
 
-        identifier = str(value).strip()
-        if not identifier:
-            continue
-
-        if "*" == identifier:
-            ignore_all = True
-            continue
-
-        ignored.add(identifier)
-
-    return ignored, ignore_all
+def ignored_identifiers(values: Iterable[object]) -> list[str]:
+    return [
+        identifier
+        for value in values
+        if isinstance(value, str | Number) and not isinstance(value, bool) and (identifier := str(value).strip())
+    ]
 
 
 class Conditions(metaclass=Singleton):
@@ -58,34 +51,25 @@ class Conditions(metaclass=Singleton):
     async def get_all(self) -> list[ConditionModel]:
         return await self._repo.all()
 
-    async def save(self, item: ConditionModel | dict) -> ConditionModel:
-        """
-        Save the item.
-
-        Args:
-            item (Condition|dict): The items to save.
-
-        Returns:
-            ConditionModel: The current instance.
-
-        """
+    async def save(self, item: Condition | ConditionModel | dict) -> ConditionModel:
         try:
-            if not isinstance(item, ConditionModel):
-                item: ConditionModel = ConditionModel(**item)
+            if isinstance(item, dict):
+                item = ConditionModel(**item)
         except Exception as exc:
             msg: str = f"Failed to parse item. '{exc!s}'"
             raise ValueError(msg) from exc
 
         try:
-            repo = self._repo
-            if item.id is None or 0 == item.id:
-                model = await repo.create(item)
-            else:
-                model = await repo.update(item.id, Condition.model_validate(item).model_dump())
+            if not item.id:
+                return await self._repo.create(item.model_dump() if isinstance(item, Condition) else item)
+
+            condition = Condition.model_validate(item)
+            payload = condition.model_dump()
+            if "retry_rules" not in condition.model_fields_set:
+                payload.pop("retry_rules")
+            return await self._repo.update(item.id, payload)
         except KeyError as exc:
             raise ValueError(str(exc)) from exc
-
-        return model
 
     async def has(self, identifier: str) -> bool:
         """
@@ -127,26 +111,31 @@ class Conditions(metaclass=Singleton):
         return await self.match(info, ignore_conditions=ignore_conditions, incomplete=True)
 
     async def match(
-        self, info: dict, ignore_conditions: Iterable[str | int | float] | None = None, *, incomplete: bool = False
+        self,
+        info: dict,
+        ignore_conditions: Iterable[str | int | float] | None = None,
+        *,
+        incomplete: bool = False,
+        retry_rule_id: int | None = None,
     ) -> ConditionModel | None:
         """Match the highest-priority rule, deferring unknown fields when metadata is incomplete."""
         if not info or not isinstance(info, dict) or len(info) < 1:
             return None
 
-        ignored_identifiers, ignore_all = _ignored_identifiers(ignore_conditions)
-        if ignore_all:
+        ignored = set(ignored_identifiers(ignore_conditions or []))
+        if "*" in ignored:
             return None
 
-        repo = self._repo
-        items: list[ConditionModel] = await repo.all()
-        if len(items) < 1:
-            return None
+        if retry_rule_id is None:
+            info = _ordinary_info(info)
 
+        items = await self._repo.all()
         for item in sorted(items, key=lambda x: x.priority, reverse=True):
-            if not item.enabled:
+            if not item.enabled or str(item.id) in ignored or item.name in ignored:
                 continue
 
-            if str(item.id) in ignored_identifiers or item.name in ignored_identifiers:
+            links = getattr(item, "retry_rules", [])
+            if (retry_rule_id is None and links) or (retry_rule_id is not None and retry_rule_id not in links):
                 continue
 
             if not item.filter:
@@ -195,4 +184,7 @@ class Conditions(metaclass=Singleton):
         if not (item := await self.get(str(identifier))) or not item.enabled or not item.filter:
             return None
 
-        return item if match_str(item.filter, info) else None
+        if getattr(item, "retry_rules", []):
+            return None
+
+        return item if match_str(item.filter, _ordinary_info(info)) else None
