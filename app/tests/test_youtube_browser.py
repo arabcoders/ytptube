@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from yt_dlp import YoutubeDL
 
 from app.yt_dlp_plugins.extractor.youtube_browser import CdpDriver, YoutubeBrowserIE
@@ -13,13 +14,16 @@ VIDEO_ID = "DWvWBd4ZOCQ"
 BOT = {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot"}
 
 
-def _page(streams: dict[str, Any], video_id: str = VIDEO_ID, status: str = "OK") -> str:
-    player = {
+def _player(streams: dict[str, Any], video_id: str = VIDEO_ID, status: str = "OK") -> dict[str, Any]:
+    return {
         "videoDetails": {"videoId": video_id},
         "playabilityStatus": {"status": status},
         "streamingData": streams,
     }
-    return f"<script>var ytInitialPlayerResponse = {json.dumps(player)};</script>"
+
+
+def _page(streams: dict[str, Any], video_id: str = VIDEO_ID, status: str = "OK") -> str:
+    return f"<script>var ytInitialPlayerResponse = {json.dumps(_player(streams, video_id, status))};</script>"
 
 
 @pytest.fixture
@@ -60,12 +64,47 @@ def test_browser_retry(browser, streams) -> None:
     players = _extract(ie)
 
     session.goto.assert_called_once_with(f"https://www.youtube.com/watch?v={VIDEO_ID}", timeout=5000)
+    session.get_page.return_value.wait_for_function.assert_not_called()
     session.close.assert_called_once_with()
     assert ie._extract_player_response.call_count == 1
     assert players[-1]["streamingData"]["__yt_dlp_client"] == "web"
     assert players[-1]["playabilityStatus"]["status"] == "OK"
     assert ie.ie_key() == "Youtube"
     assert ie.IE_NAME == "youtube"
+
+
+def test_running_player(browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    ie, connect = browser
+    session = connect.return_value
+    session.response_text.return_value = _page({}, status="LOGIN_REQUIRED")
+    page = session.get_page.return_value
+    streams = {"formats": [{"itag": 18, "url": "https://example.com/video.mp4"}]}
+    page.wait_for_function.return_value.json_value.return_value = _player(streams)
+    clock = Mock()
+    clock.monotonic.side_effect = [100.0, 101.25]
+    monkeypatch.setattr("app.yt_dlp_plugins.extractor.youtube_browser.time", clock)
+
+    players = _extract(ie)
+
+    assert page.wait_for_function.call_args.kwargs == {"arg": VIDEO_ID, "timeout": 3750}
+    assert players[-1]["streamingData"]["formats"][0]["url"] == "https://example.com/video.mp4"
+    assert players[-1]["streamingData"]["__yt_dlp_client"] == "web"
+    assert ie._extract_player_response.call_count == 1
+    session.close.assert_called_once_with()
+
+
+def test_wrong_video(browser) -> None:
+    ie, connect = browser
+    session = connect.return_value
+    session.response_text.return_value = "<html></html>"
+    page = session.get_page.return_value
+    page.wait_for_function.return_value.json_value.return_value = _player(
+        {"hlsManifestUrl": "https://example.com/other.m3u8"}, video_id="other"
+    )
+
+    assert _extract(ie)[-1]["playabilityStatus"] == BOT
+    assert "video ID mismatch" in ie.report_warning.call_args.args[0]
+    session.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize(
@@ -101,18 +140,22 @@ def test_other_clients(browser, status) -> None:
 
 
 @pytest.mark.parametrize(
-    "html",
+    ("html", "reason"),
     [
-        _page({"hlsManifestUrl": "https://example.com/live.m3u8"}, video_id="other"),
-        _page({"hlsManifestUrl": "https://example.com/live.m3u8"}, status="LOGIN_REQUIRED"),
-        _page({"serverAbrStreamingUrl": "https://example.com/sabr", "adaptiveFormats": [{"itag": 137}]}),
-        "<html>Sign in</html>",
+        (_page({"hlsManifestUrl": "https://example.com/live.m3u8"}, video_id="other"), "video ID mismatch"),
+        (_page({}, status="LOGIN_REQUIRED"), "playability status LOGIN_REQUIRED"),
+        (_page({"serverAbrStreamingUrl": "https://example.com/sabr", "adaptiveFormats": [{"itag": 137}]}), "SABR only"),
+        ("<html>Sign in</html>", "missing player response"),
     ],
 )
-def test_rejected_page(browser, html) -> None:
+def test_rejected_page(browser, html, reason) -> None:
     ie, connect = browser
     connect.return_value.response_text.return_value = html
+    page = connect.return_value.get_page.return_value
+    page.wait_for_function.side_effect = PlaywrightTimeout("private endpoint")
+    page.evaluate.return_value = _player({})
     assert _extract(ie)[-1]["playabilityStatus"] == BOT
+    assert f"initial: {reason}, player: no stream URLs or manifests" in ie.report_warning.call_args.args[0]
     connect.return_value.close.assert_called_once_with()
 
 
