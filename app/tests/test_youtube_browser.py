@@ -7,7 +7,9 @@ from unittest.mock import Mock
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from yt_dlp import YoutubeDL
+from yt_dlp.extractor.youtube import YoutubeIE
 
+from app.yt_dlp_plugins.extractor import youtube_browser
 from app.yt_dlp_plugins.extractor.youtube_browser import CdpDriver, YoutubeBrowserIE
 
 VIDEO_ID = "DWvWBd4ZOCQ"
@@ -38,6 +40,8 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> Any:
     with YoutubeDL({"quiet": True, "socket_timeout": 5}, auto_init=False) as ydl:
         ie: Any = YoutubeBrowserIE(ydl)
         ie._jsc_director = Mock(providers={})
+        ie._download_initial_webpage = Mock(return_value=_page({}))
+        ie._download_initial_data = Mock(return_value={})
         ie._download_ytcfg = Mock(return_value={})
         ie.fetch_po_token = Mock(return_value=None)
         ie._extract_player_response = Mock(return_value={"playabilityStatus": BOT})
@@ -46,7 +50,9 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def _extract(ie: Any, clients: list[str] | None = None) -> list[dict[str, Any]]:
-    players, _ = ie._extract_player_responses(clients or ["visionos"], VIDEO_ID, _page({}), "web", {}, False)
+    url = f"https://www.youtube.com/watch?v={VIDEO_ID}"
+    ie._get_requested_clients = Mock(return_value=clients or ["visionos"])
+    *_, players, _ = ie._initial_extract(url, {}, url, "web", VIDEO_ID)
     return players
 
 
@@ -73,12 +79,49 @@ def test_browser_retry(browser, streams) -> None:
     assert ie.IE_NAME == "youtube"
 
 
-def test_running_player(browser, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_branch_arguments(browser, monkeypatch: pytest.MonkeyPatch) -> None:
     ie, connect = browser
+    calls = []
+
+    def extract(self, clients, video_id, token, webpage, webpage_client, webpage_ytcfg, *, premium):
+        calls.append((clients, video_id, token, webpage, webpage_client, webpage_ytcfg, premium))
+        if clients == ["web"]:
+            return [{"playabilityStatus": {"status": "OK"}}], {}
+        return [{"playabilityStatus": BOT, "streamingData": {}}], {}
+
+    monkeypatch.setattr(YoutubeIE, "_extract_player_responses", extract)
+    ie.extract_ytcfg = Mock(return_value={"client": "web"})
+    players, _ = ie._extract_player_responses(["visionos"], VIDEO_ID, "token", None, "tv", {}, premium=True)
+
+    assert players[-1]["playabilityStatus"]["status"] == "OK"
+    assert calls == [
+        (["visionos"], VIDEO_ID, "token", None, "tv", {}, True),
+        (["web"], VIDEO_ID, "token", connect.return_value.response_text.return_value, "web", {"client": "web"}, True),
+    ]
+
+
+def test_sabr_page(browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    ie, connect = browser
+    monkeypatch.setattr(youtube_browser, "HAS_SABR", True)
+    streams = {"serverAbrStreamingUrl": "https://example.com/sabr", "adaptiveFormats": [{"itag": 137}]}
+    connect.return_value.response_text.return_value = _page(streams)
+
+    assert _extract(ie)[-1]["streamingData"]["serverAbrStreamingUrl"] == streams["serverAbrStreamingUrl"]
+    connect.return_value.get_page.return_value.wait_for_function.assert_not_called()
+
+
+@pytest.mark.parametrize("sabr", [True, False])
+def test_running_player(browser, monkeypatch: pytest.MonkeyPatch, sabr: bool) -> None:
+    ie, connect = browser
+    monkeypatch.setattr(youtube_browser, "HAS_SABR", sabr)
     session = connect.return_value
     session.response_text.return_value = _page({}, status="LOGIN_REQUIRED")
     page = session.get_page.return_value
-    streams = {"formats": [{"itag": 18, "url": "https://example.com/video.mp4"}]}
+    streams = (
+        {"serverAbrStreamingUrl": "https://example.com/sabr"}
+        if sabr
+        else {"formats": [{"itag": 18, "url": "https://example.com/video.mp4"}]}
+    )
     page.wait_for_function.return_value.json_value.return_value = _player(streams)
     clock = Mock()
     clock.monotonic.side_effect = [100.0, 101.25]
@@ -86,8 +129,11 @@ def test_running_player(browser, monkeypatch: pytest.MonkeyPatch) -> None:
 
     players = _extract(ie)
 
-    assert page.wait_for_function.call_args.kwargs == {"arg": VIDEO_ID, "timeout": 3750}
-    assert players[-1]["streamingData"]["formats"][0]["url"] == "https://example.com/video.mp4"
+    assert page.wait_for_function.call_args.kwargs == {"arg": {"videoId": VIDEO_ID, "sabr": sabr}, "timeout": 3750}
+    if sabr:
+        assert players[-1]["streamingData"]["serverAbrStreamingUrl"] == "https://example.com/sabr"
+    else:
+        assert players[-1]["streamingData"]["formats"][0]["url"] == "https://example.com/video.mp4"
     assert players[-1]["streamingData"]["__yt_dlp_client"] == "web"
     assert ie._extract_player_response.call_count == 1
     session.close.assert_called_once_with()
@@ -148,8 +194,9 @@ def test_other_clients(browser, status) -> None:
         ("<html>Sign in</html>", "missing player response"),
     ],
 )
-def test_rejected_page(browser, html, reason) -> None:
+def test_rejected_page(browser, html, reason, monkeypatch: pytest.MonkeyPatch) -> None:
     ie, connect = browser
+    monkeypatch.setattr(youtube_browser, "HAS_SABR", False)
     connect.return_value.response_text.return_value = html
     page = connect.return_value.get_page.return_value
     page.wait_for_function.side_effect = PlaywrightTimeout("private endpoint")

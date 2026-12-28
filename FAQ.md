@@ -60,7 +60,7 @@ additional application settings.
 | YTP_BGUTIL_ENABLED              | Whether to run the bundled PO-token provider                           | `true`                |
 | YTP_YTDLP_AUTO_UPDATE           | Whether to enable the auto update for yt-dlp                           | `true`                |
 | YTP_YTDLP_DEBUG                 | Whether to turn debug logging for the internal `yt-dlp` package        | `false`               |
-| YTP_YTDLP_VERSION               | The version of yt-dlp to use. Defaults to latest version               | `(not_set)`           |
+| YTP_YTDLP_VERSION               | [yt-dlp version or GitHub branch](#install-specific-yt-dlp-version)    | `(not_set)`           |
 | YTP_BROWSER_URL                 | Remote browser endpoint for the browser extractor                      | `(not_set)`           |
 | YTP_FLARESOLVERR_URL            | FlareSolverr or Trawl endpoint URL.                                    | `(not_set)`           |
 | YTP_FLARESOLVERR_MAX_TIMEOUT    | Max FlareSolverr/Trawl challenge timeout in seconds                    | `120`                 |
@@ -342,13 +342,18 @@ eyJuYW1lIjoibm9fcGxheWxpc3QiLCJjbGkiOiItLW5vLXBsYXlsaXN0IiwiX3R5cGUiOiJwcmVzZXQi
 
 # Install specific yt-dlp version?
 
-You can force specific version of `yt-dlp` by setting the `YTP_YTDLP_VERSION` environment variable for example
+With `YTP_YTDLP_AUTO_UPDATE=true` (the default), set `YTP_YTDLP_VERSION` to a release such as `2025.07.21`, `nightly`, or `master`.
+Leave it unset for the latest stable release.
+
+To use a GitHub branch, tag, or commit, use `owner/repo@ref`. Only select a repository you trust. YTPTube runs its code.
+For example, this selects the `feat/youtube/sabr` branch of a fork:
 
 ```env
-YTP_YTDLP_VERSION=2025.07.21 or master or nightly
+YTP_YTDLP_VERSION=coletdjnz/yt-dlp-dev@feat/youtube/sabr
 ```
 
-Then restart the container to apply the changes.
+Recreate the container to apply environment changes. At startup, YTPTube checks the selected branch for new commits.
+To stay on one revision, replace the branch name with the full commit SHA.
 
 # Custom output template placeholders
 

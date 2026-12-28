@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import inspect
 import json
 import multiprocessing
 import os
 import time
 from typing import Any, override
 
+from yt_dlp import downloader
 from yt_dlp.extractor.youtube import YoutubeIE
 from yt_dlp.utils import traverse_obj
 
 from .generic_browser import CdpDriver
 
-PLAYER_JS = """videoId => {
+HAS_SABR = "sabr" in getattr(downloader, "PROTOCOL_MAP", {})
+
+PLAYER_JS = """({videoId, sabr}) => {
     const player = document.getElementById('movie_player')?.getPlayerResponse?.();
     if (player?.videoDetails?.videoId !== videoId || player.playabilityStatus?.status !== 'OK') {
         return false;
@@ -19,7 +23,8 @@ PLAYER_JS = """videoId => {
     const streams = player.streamingData;
     if (!streams) return false;
     const formats = [...(streams.formats || []), ...(streams.adaptiveFormats || [])];
-    if (streams.hlsManifestUrl || streams.dashManifestUrl || formats.some(f => f.url || f.signatureCipher)) {
+    if (streams.hlsManifestUrl || streams.dashManifestUrl || (sabr && streams.serverAbrStreamingUrl)
+        || formats.some(f => f.url || f.signatureCipher)) {
         return player;
     }
     return false;
@@ -50,7 +55,9 @@ class YoutubeBrowserIE(YoutubeIE, plugin_name="browser"):
             for fmt in traverse_obj(streams, (("formats", "adaptiveFormats"), ..., {dict}))
         ):
             return None
-        return "SABR only" if streams.get("serverAbrStreamingUrl") else "no stream URLs or manifests"
+        if streams.get("serverAbrStreamingUrl"):
+            return None if HAS_SABR else "SABR only"
+        return "no stream URLs or manifests"
 
     def _browser_page(self, endpoint: str, video_id: str) -> str | None:
         timeout = self.get_param("socket_timeout")
@@ -78,7 +85,8 @@ class YoutubeBrowserIE(YoutubeIE, plugin_name="browser"):
             self.write_debug(f"{video_id}: Initial browser response: {reason}. Waiting for the player.")
             remaining = max(1, int((deadline - time.monotonic()) * 1000))
             try:
-                player = page.wait_for_function(PLAYER_JS, arg=video_id, timeout=remaining).json_value()
+                options = {"videoId": video_id, "sabr": HAS_SABR}
+                player = page.wait_for_function(PLAYER_JS, arg=options, timeout=remaining).json_value()
             except PlaywrightTimeout:
                 player = page.evaluate("() => document.getElementById('movie_player')?.getPlayerResponse?.() || {}")
 
@@ -92,18 +100,9 @@ class YoutubeBrowserIE(YoutubeIE, plugin_name="browser"):
             session.close()
 
     @override
-    def _extract_player_responses(
-        self,
-        clients: list[str],
-        video_id: str,
-        webpage: str | None,
-        webpage_client: str,
-        webpage_ytcfg: dict[str, Any],
-        is_premium_subscriber: bool,
-    ) -> tuple[list[dict[str, Any]], dict[str, str]]:
-        original = super()._extract_player_responses(
-            clients, video_id, webpage, webpage_client, webpage_ytcfg, is_premium_subscriber
-        )
+    def _extract_player_responses(self, *args: Any, **kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        extract = super()._extract_player_responses
+        original = extract(*args, **kwargs)
         endpoint = os.environ.get("YTP_BROWSER_URL", "").strip()
         if (
             not endpoint
@@ -119,13 +118,18 @@ class YoutubeBrowserIE(YoutubeIE, plugin_name="browser"):
         if not players or not all(self._bot_check(pr) for pr in players):
             return original
 
-        self.to_screen(f"{video_id}: Retrying the YouTube watch page in the configured browser")
+        video_id = None
         try:
+            # Preserve branch-specific arguments even when yt-dlp changes their order.
+            call = inspect.signature(extract).bind(*args, **kwargs)
+            video_id = call.arguments["video_id"]
+            self.to_screen(f"{video_id}: Retrying the YouTube watch page in the configured browser")
             html = self._browser_page(endpoint, video_id)
             if not html:
                 return original
             config = self.extract_ytcfg(video_id, html) or self._get_default_ytcfg("web")
-            return super()._extract_player_responses(["web"], video_id, html, "web", config, is_premium_subscriber)
+            call.arguments.update(clients=["web"], webpage=html, webpage_client="web", webpage_ytcfg=config)
+            return extract(*call.args, **call.kwargs)
         except Exception as exc:
             self.report_warning(f"YouTube browser fallback failed ({type(exc).__name__}).", video_id)
             return original

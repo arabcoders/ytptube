@@ -194,7 +194,8 @@ class TestInstalledAndLatest:
         client.get.return_value = resp
         mock_client.return_value.__enter__.return_value = client
 
-        assert inst._get_master_revision() == "abc123"
+        assert inst._get_revision("yt-dlp/yt-dlp", "master") == "abc123"
+        assert client.get.call_args.args[0] == "https://api.github.com/repos/yt-dlp/yt-dlp/commits/master"
 
     @patch("app.library.PackageInstaller.sync_client")
     def test_latest_version_non_200(self, mock_client, tmp_path: Path) -> None:
@@ -263,12 +264,12 @@ class TestInstallCmd:
         assert "yt-dlp[default]" in cmd
 
     @patch("app.library.PackageInstaller.subprocess.run")
-    def test_install_master(self, mock_run, tmp_path: Path) -> None:
+    def test_master_offline(self, mock_run, tmp_path: Path) -> None:
         inst = PackageInstaller(pkg_path=tmp_path)
         mock_run.return_value = SimpleNamespace(returncode=0, stdout=b"o", stderr=b"e")
 
-        ok = inst._install_pkg("yt_dlp", version="master")
-        assert ok is True
+        with patch("app.library.PackageInstaller.sync_client", side_effect=RuntimeError("offline")):
+            inst.action("yt_dlp==master")
         cmd = mock_run.call_args.args[0]
         assert "yt-dlp[default] @ git+https://github.com/yt-dlp/yt-dlp.git@master" in cmd
 
@@ -301,9 +302,65 @@ def master_response(revision: str) -> SimpleNamespace:
 
 
 class TestActionAndCheck:
-    def test_ytdlp_invalid(self, tmp_path: Path) -> None:
-        with pytest.raises(ValueError, match="Invalid yt-dlp version 'nighly'"):
-            PackageInstaller(pkg_path=tmp_path).action("yt_dlp==nighly")
+    @pytest.mark.parametrize(
+        "version",
+        [
+            "nighly",
+            "owner/repo@",
+            "owner/repo@../main",
+            "owner/repo@main#subdirectory=other",
+            "owner/repo@main --no-deps",
+            "git+https://example.org/owner/repo@main",
+        ],
+    )
+    def test_ytdlp_invalid(self, tmp_path: Path, version: str) -> None:
+        with pytest.raises(ValueError, match="Invalid yt-dlp version"):
+            PackageInstaller(pkg_path=tmp_path).action(f"yt_dlp=={version}")
+
+    def test_branch_updates(self, tmp_path: Path) -> None:
+        write_metadata(tmp_path, "yt-dlp", "2025.6.1")
+        inst = PackageInstaller(pkg_path=tmp_path)
+        channel = "user/yt-dlp-dev@feat/new/client"
+        inst._set_channel_state({"channel": "master", "revision": "abc123"})
+        with (
+            patch("app.library.PackageInstaller.sync_client") as http,
+            patch(
+                "app.library.PackageInstaller.subprocess.run",
+                return_value=SimpleNamespace(returncode=0, stdout=b"", stderr=b""),
+            ) as run,
+        ):
+            get = http.return_value.__enter__.return_value.get
+            get.side_effect = [master_response("abc123"), master_response("abc123"), master_response("def456")]
+            inst.action(f"yt_dlp=={channel}", upgrade=True)
+            assert get.call_args.args[0] == "https://api.github.com/repos/user/yt-dlp-dev/commits/feat%2Fnew%2Fclient"
+            assert run.call_args.args[0][-1] == "yt-dlp[default] @ git+https://github.com/user/yt-dlp-dev.git@abc123"
+            assert inst._get_channel_state() == {"channel": channel, "revision": "abc123"}
+            inst.action(f"yt_dlp=={channel}", upgrade=True)
+            run.assert_called_once()
+            inst.action(f"yt_dlp=={channel}", upgrade=True)
+            assert run.call_args.args[0][-1].endswith("@def456")
+            assert inst._get_channel_state() == {"channel": channel, "revision": "def456"}
+
+            inst.action("yt_dlp==2025.6.1", upgrade=True)
+            assert run.call_args.args[0][-1] == "yt-dlp[default]==2025.6.1"
+            assert inst._get_channel_state() is None
+
+    def test_commit_pin(self, tmp_path: Path) -> None:
+        revision = "abc12345" * 5
+        inst = PackageInstaller(pkg_path=tmp_path)
+        with (
+            patch("app.library.PackageInstaller.sync_client") as http,
+            patch(
+                "app.library.PackageInstaller.subprocess.run",
+                return_value=SimpleNamespace(returncode=0, stdout=b"", stderr=b""),
+            ) as run,
+        ):
+            inst.action(f"yt_dlp==user/yt-dlp@{revision}")
+            write_metadata(tmp_path, "yt-dlp", "2025.6.1")
+            inst.action(f"yt_dlp==user/yt-dlp@{revision}")
+        http.assert_not_called()
+        run.assert_called_once()
+        assert run.call_args.args[0][-1] == f"yt-dlp[default] @ git+https://github.com/user/yt-dlp.git@{revision}"
 
     def test_pinned_current(self, tmp_path: Path) -> None:
         write_metadata(tmp_path, "pkg", "1.2.3")
@@ -485,7 +542,7 @@ class TestActionAndCheck:
         ):
             http.return_value.__enter__.return_value = client
             inst.action("yt_dlp==master", upgrade=True)
-        assert "@master" in run.call_args.args[0][-1]
+        assert run.call_args.args[0][-1] == "yt-dlp[default] @ git+https://github.com/yt-dlp/yt-dlp.git@def456"
         assert inst._get_channel_state() == {"channel": "master", "revision": "def456"}
 
     def test_master_lookup_failure(self, tmp_path: Path) -> None:
@@ -512,7 +569,7 @@ class TestActionAndCheck:
             http.return_value.__enter__.return_value = client
             inst = PackageInstaller(pkg_path=tmp_path)
             inst.action("yt_dlp==master")
-        assert "@master" in run.call_args.args[0][-1]
+        assert run.call_args.args[0][-1].endswith("@def456")
         assert inst._get_channel_state() == {"channel": "master", "revision": "def456"}
 
     def test_master_restart(self, tmp_path: Path) -> None:
