@@ -163,6 +163,24 @@ class TestSystemConfigEndpoint:
             importlib.reload(system)
         Config._reset_singleton()
 
+    @pytest.mark.parametrize(
+        ("state", "channel", "revision"),
+        [
+            (None, "", ""),
+            ({"channel": "nightly", "version": "2026.12.12"}, "nightly", ""),
+            ({"channel": "yt-dlp/yt-dlp@master", "revision": "abc12345"}, "yt-dlp/yt-dlp@master", "abc12345"),
+        ],
+    )
+    def test_installed_channel(self, tmp_path, monkeypatch, state, channel, revision) -> None:
+        monkeypatch.setenv("YTP_YTDLP_VERSION", "master")
+        if state:
+            (tmp_path / ".yt-dlp-channel.json").write_text(json.dumps(state))
+        with patch("app.library.config.find_spec", return_value=MagicMock(origin=tmp_path / "yt_dlp" / "__init__.py")):
+            app = Config.get_instance().frontend()
+
+        assert app["ytdlp_channel"] == channel
+        assert app["ytdlp_revision"] == revision
+
     @pytest.mark.asyncio
     async def test_excludes_queue(self, test_client) -> None:
         config = Config.get_instance()

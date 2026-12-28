@@ -8,6 +8,7 @@ import sys
 import time
 import tomllib
 from dataclasses import dataclass
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -523,6 +524,8 @@ class Config(metaclass=Singleton):
         "app_commit_sha",
         "app_build_date",
         "app_branch",
+        "ytdlp_channel",
+        "ytdlp_revision",
         "default_pagination",
         "queue_display_limit",
         "retry",
@@ -701,6 +704,14 @@ class Config(metaclass=Singleton):
 
         if "dev-master" == self.app_version:
             self._version_via_git()
+
+        from .PackageInstaller import PackageInstaller
+
+        spec = find_spec("yt_dlp")
+        site = Path(spec.origin).parent.parent if spec and spec.origin else None
+        channel = PackageInstaller.read_channel(site) or {}
+        self.ytdlp_channel = channel.get("channel", "")
+        self.ytdlp_revision = channel.get("revision", "")
 
     def set_app_path(self, path: Path | str) -> "Config":
         """

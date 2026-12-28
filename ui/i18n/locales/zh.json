@@ -405,7 +405,7 @@
     "multipleUrlsDesc3": "每个 URL 的定时器按 5 分钟递增偏移。",
     "multipleUrlsAddOnly": "仅在添加任务时支持多个 URL。",
     "tasksInfo1": "<strong>任务：</strong>需要在 <code>yt-dlp 命令选项</code>中设置 <code>--download-archive</code>，可通过预设或手动设置。默认预设已包含此选项。",
-    "tasksInfo2": "<strong>YouTube RSS：</strong>使用 <code>channel_id</code> 或 <code>playlist_id</code> URL。其他链接类型（自定义名称、handle、用户主页）不受支持。",
+    "tasksInfo2": "<strong>YouTube RSS：</strong>使用包含频道 ID 的网址。要仅监控某个标签页，请在网址末尾添加 <code>/videos</code>、<code>/shorts</code> 或 <code>/streams</code>。使用带有 <code>list</code> 参数的播放列表或视频链接时，任务会监控整个播放列表。",
     "tasksInfo3": "<strong>通用 RSS/Atom：</strong>URL 必须以 <code>.rss</code> 或 <code>.atom</code> 结尾。如不可行，请在现有查询参数后追加 <code>&amp;handler=rss</code>，或添加 <code>#handler=rss</code> 作为片段。",
     "tasksInfo4": "<strong>RSS 监控基础：</strong>独立每小时运行。定时器控制对 yt-dlp 的计划下载。禁用 <code>启用处理程序</code>即可禁用 RSS 监控。",
     "tasksInfo5": "<strong>定时器要求：</strong>如果没有匹配 URL 的受支持处理程序，则必须在保存前设置 CRON 定时器。",

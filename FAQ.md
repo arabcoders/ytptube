@@ -60,7 +60,7 @@ additional application settings.
 | YTP_BGUTIL_ENABLED              | Whether to run the bundled PO-token provider                           | `true`                |
 | YTP_YTDLP_AUTO_UPDATE           | Whether to enable the auto update for yt-dlp                           | `true`                |
 | YTP_YTDLP_DEBUG                 | Whether to turn debug logging for the internal `yt-dlp` package        | `false`               |
-| YTP_YTDLP_VERSION               | The version of yt-dlp to use. Defaults to latest version               | `(not_set)`           |
+| YTP_YTDLP_VERSION               | [yt-dlp version or GitHub branch](#install-specific-yt-dlp-version)    | `(not_set)`           |
 | YTP_BROWSER_URL                 | Remote browser endpoint for the browser extractor                      | `(not_set)`           |
 | YTP_FLARESOLVERR_URL            | FlareSolverr or Trawl endpoint URL.                                    | `(not_set)`           |
 | YTP_FLARESOLVERR_MAX_TIMEOUT    | Max FlareSolverr/Trawl challenge timeout in seconds                    | `120`                 |
@@ -342,13 +342,21 @@ eyJuYW1lIjoibm9fcGxheWxpc3QiLCJjbGkiOiItLW5vLXBsYXlsaXN0IiwiX3R5cGUiOiJwcmVzZXQi
 
 # Install specific yt-dlp version?
 
-You can force specific version of `yt-dlp` by setting the `YTP_YTDLP_VERSION` environment variable for example
+With `YTP_YTDLP_AUTO_UPDATE=true` (the default), set `YTP_YTDLP_VERSION` to a release such as `2025.07.21`, `nightly`, 
+or `master`. Leave it unset for the latest stable release. To use a GitHub branch, tag, or commit, use `owner/repo@ref`. 
+
+
+> [!IMPORTANT]
+> Only select a repository you trust. YTPTube WILL run the code from the selected repository.
+
+For example, this selects the `feat/youtube/sabr` branch of a fork:
 
 ```env
-YTP_YTDLP_VERSION=2025.07.21 or master or nightly
+YTP_YTDLP_VERSION=coletdjnz/yt-dlp-dev@feat/youtube/sabr
 ```
 
-Then restart the container to apply the changes.
+Recreate the container to apply environment changes. YTPTube checks the selected branch for new commits.
+To stay on one revision, replace the branch name with the full commit SHA.
 
 # Custom output template placeholders
 
@@ -371,6 +379,21 @@ YTPTube supports custom `ytp_*` placeholders in `yt-dlp` output template via the
 
 > [!NOTE]
 > `%(ytp_` placeholders are a YTPTube extension and not available via console or directly via yt-dlp.
+
+# Which YouTube URLs can a Task monitor through RSS?
+
+Use a channel ID URL such as `https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw` for the full channel feed.
+To monitor one tab, append `/videos`, `/shorts`, or `/streams`. If the URL uses an `@handle`, select **Convert URL**
+in the Task form. The conversion keeps the tab.
+
+If YouTube returns HTTP 404 for a tab feed, the handler reports the error and queues no items.
+
+Both `/playlist?list=...` and `/watch?v=...&list=...` monitor the playlist.
+The RSS handler ignores watch links without a `list` parameter.
+
+The handler checks existing and new Tasks hourly by default, independently of each Task's timer.
+The Task must be enabled, have **Enable Handler** on, and use a download archive.
+To run a Task only on its own timer, turn off **Enable Handler**.
 
 # How can I monitor sites without RSS feeds?
 
@@ -615,6 +638,24 @@ shorter limit, add this to the CLI options:
 If the browser extractor fails, YTPTube falls back to the normal generic extractor.
 
 The Compose example saves the browser profile in `./chrome-config`, so cookies and settings survive container recreation.
+
+## How do I use cookies from the Chrome container?
+
+Sign in to the site in the Chrome container. In [`compose.yaml`](compose.yaml), uncomment this read-only mount
+under `services.ytptube.volumes`:
+
+```yaml
+- ./chrome-config/chromium:/chrome/chromium:ro
+```
+
+Recreate the YTPTube container with `docker compose up -d ytptube`. Add this to your preset's CLI options:
+
+```bash
+--cookies-from-browser chrome:/chrome/chromium
+```
+
+Allow about 30 seconds for Chrome to save cookie changes. Avoid mixing cookies from different accounts in the same preset.
+For a Kubernetes example, see [Discussion #726](https://github.com/arabcoders/ytptube/discussions/726).
 
 ## When does a dedicated extractor use the browser integration?
 

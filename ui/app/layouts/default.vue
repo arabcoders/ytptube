@@ -307,9 +307,21 @@
                               <span>yt-dlp</span>
                             </NuxtLink>
 
-                            <span class="text-xs">{{
-                              config?.app?.ytdlp_version || 'unknown'
-                            }}</span>
+                            <UTooltip
+                              :text="ytdlpSource"
+                              :ui="{
+                                content: 'h-auto max-w-[90vw]',
+                                text: 'whitespace-normal break-all',
+                              }"
+                            >
+                              <span
+                                class="text-xs"
+                                :class="{ 'has-tooltip': ytdlpSource }"
+                                :tabindex="ytdlpSource ? 0 : undefined"
+                              >
+                                {{ config.app?.ytdlp_version || t('app.footer.versionUnknown') }}
+                              </span>
+                            </UTooltip>
                           </div>
 
                           <p
@@ -454,6 +466,14 @@ const accountMenu = computed<DropdownMenuItem[][]>(() => {
   return actions.length > 0 ? [items, actions] : [items];
 });
 const config = useYtpConfig();
+const ytdlpSource = computed(() => {
+  const channel = config.app?.ytdlp_channel || '';
+  const revision = config.app?.ytdlp_revision;
+  if (!channel || !revision || channel.toLowerCase().endsWith(`@${revision}`)) {
+    return channel;
+  }
+  return `${channel} · ${revision.slice(0, 8)}`;
+});
 const route = useRoute();
 const router = useRouter();
 const root = ref<InstanceType<typeof AppRoot> | null>(null);

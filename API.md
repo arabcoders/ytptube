@@ -4204,13 +4204,20 @@ or an error:
 **Response**:
 ```json
 {
-  "app": {...},
+  "app": {
+    "ytdlp_version": "2026.12.12",
+    "ytdlp_channel": "master",
+    "ytdlp_revision": "abcdef1234567890abcdef1234567890abcdef12"
+  },
   "presets": [...],
   "dl_fields": [...],
   "paused": false,
   "history_count": 150
 }
 ```
+
+**Notes**:
+- `ytdlp_channel` and `ytdlp_revision` are empty strings when the installer has no record of those values.
 
 ---
 

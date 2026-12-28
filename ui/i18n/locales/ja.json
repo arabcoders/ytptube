@@ -405,7 +405,7 @@
     "multipleUrlsDesc3": "タイマーは各 URL ごとに 5 分ずつオフセットされます。",
     "multipleUrlsAddOnly": "複数の URL はタスク追加時にのみサポートされます。",
     "tasksInfo1": "<strong>タスク:</strong> <code>Command options for yt-dlp</code> の <code>--download-archive</code> が必要です。プリセットまたは手動で設定できます。デフォルトのプリセットには既にこのオプションが含まれています。",
-    "tasksInfo2": "<strong>YouTube RSS:</strong> <code>channel_id</code> または <code>playlist_id</code> の URL を使用してください。その他のリンク種別(カスタム名、ハンドル、ユーザープロフィール)はサポートされていません。",
+    "tasksInfo2": "<strong>YouTube RSS:</strong> チャンネル ID を含む URL を使用してください。特定のタブだけを監視するには、末尾に <code>/videos</code>、<code>/shorts</code>、<code>/streams</code> のいずれかを追加します。<code>list</code> パラメーターを含む再生リストや動画のリンクでは、再生リスト全体を監視します。",
     "tasksInfo3": "<strong>汎用 RSS/Atom:</strong> URL は <code>.rss</code> または <code>.atom</code> で終わる必要があります。不可能な場合は、既存のクエリパラメータに <code>&amp;handler=rss</code> を追加するか、フラグメントとして <code>#handler=rss</code> を追加してください。",
     "tasksInfo4": "<strong>RSS 監視の基本:</strong> 毎時独立して実行されます。タイマーは yt-dlp への予定ダウンロードを制御します。RSS 監視を無効にするには <code>ハンドラーを有効化</code> を無効にしてください。",
     "tasksInfo5": "<strong>タイマーの要件:</strong> URL に一致する対応ハンドラーがない場合は、保存前に CRON タイマーを設定する必要があります。",

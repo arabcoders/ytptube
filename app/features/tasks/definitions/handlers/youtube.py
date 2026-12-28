@@ -1,5 +1,6 @@
 import re
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs
 from xml.etree.ElementTree import Element
 
 import httpx
@@ -19,13 +20,15 @@ LOG = get_logger()
 
 class YoutubeHandler(BaseHandler):
     FEED: str = "https://www.youtube.com/feeds/videos.xml?{type}={id}"
+    TAB_PREFIXES = {"videos": "UULF", "shorts": "UUSH", "streams": "UULV"}
 
     CHANNEL_REGEX: re.Pattern[str] = re.compile(
-        r"^https?://(?:www\.)?youtube\.com/(?:channel/(?P<id>UC[0-9A-Za-z_-]{22})|)/?$"
+        r"^https?://(?:www\.)?youtube\.com/channel/(?P<id>UC[0-9A-Za-z_-]{22})"
+        r"(?:/(?P<tab>[a-z]+))?/?(?:[?#].*)?$"
     )
 
     PLAYLIST_REGEX: re.Pattern[str] = re.compile(
-        r"^https?://(?:www\.)?youtube\.com/(?:playlist\?list=(?P<id>[A-Za-z0-9_-]+)|).*$"
+        r"^https?://(?:www\.)?youtube\.com/(?:playlist|watch)\?(?P<query>[^#]*)"
     )
 
     @staticmethod
@@ -130,6 +133,10 @@ class YoutubeHandler(BaseHandler):
         try:
             feed_url, items, real_count = await YoutubeHandler._get(task, params, parsed)
         except httpx.HTTPError as exc:
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+                match = YoutubeHandler.CHANNEL_REGEX.match(task.url)
+                if match and (tab := match.group("tab")):
+                    return TaskFailure(message=f"YouTube returned 404 for this channel's /{tab} feed.", error=str(exc))
             return TaskFailure(message="Failed to fetch YouTube feed.", error=str(exc))
         except Exception as exc:
             LOG.exception(
@@ -168,23 +175,19 @@ class YoutubeHandler(BaseHandler):
 
     @staticmethod
     def parse(url: str) -> dict[str, str] | None:
-        """
-        Parse YouTube channel or playlist URL.
+        if m := YoutubeHandler.CHANNEL_REGEX.match(url):
+            channel_id = m.group("id")
+            if not (tab := m.group("tab")):
+                return {"type": "channel_id", "id": channel_id}
 
-        Args:
-            url (str): The YouTube URL to parse.
+            if prefix := YoutubeHandler.TAB_PREFIXES.get(tab):
+                return {"type": "playlist_id", "id": prefix + channel_id[2:]}
+            return None
 
-        Returns:
-            {'type': 'channel', 'id': <channel-id>}
-            {'type': 'playlist', 'id': <playlist-id>}
-            None if the URL is neither.
-
-        """
-        if (m := YoutubeHandler.CHANNEL_REGEX.match(url)) and m.group("id"):
-            return {"type": "channel_id", "id": m.group("id")}
-
-        if (m := YoutubeHandler.PLAYLIST_REGEX.match(url)) and m.group("id"):
-            return {"type": "playlist_id", "id": m.group("id")}
+        if m := YoutubeHandler.PLAYLIST_REGEX.match(url):
+            playlist_id = parse_qs(m.group("query")).get("list", [""])[0]
+            if re.fullmatch(r"[A-Za-z0-9_-]+", playlist_id):
+                return {"type": "playlist_id", "id": playlist_id}
 
         return None
 
@@ -198,11 +201,19 @@ class YoutubeHandler(BaseHandler):
 
         """
         return [
-            ("https://www.youtube.com/channel/UCabc123ABCDEFGHIJKLMN", True),
+            ("https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv", True),
+            ("https://youtube.com/channel/UCabcdefghijklmnopqrstuv/videos", True),
+            ("https://youtube.com/channel/UCabcdefghijklmnopqrstuv/shorts", True),
+            ("https://youtube.com/channel/UCabcdefghijklmnopqrstuv/streams", True),
+            ("https://youtube.com/channel/UCabcdefghijklmnopqrstuv/playlists", False),
+            ("https://youtube.com/channel/UCabc123/videos", False),
             ("https://youtube.com/c/MyCustomName", False),
             ("https://youtube.com/user/SomeUser123", False),
             ("https://youtube.com/@SomeHandle", False),
             ("https://youtube.com/playlist?list=PLxyz789ABCDEFGHIJ", True),
             ("https://youtube.com/watch?v=foo&list=PLxyz789ABCDEFGHIJ", True),
+            ("https://youtube.com/watch?list=PLxyz789ABCDEFGHIJ&v=foo", True),
+            ("https://youtube.com/watch?v=foo#&list=PLxyz789ABCDEFGHIJ", False),
+            ("https://youtube.com/playlist?list=PLabc%26index%3D2", False),
             ("https://youtube.com/watch?v=foo", False),
         ]

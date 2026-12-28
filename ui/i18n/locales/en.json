@@ -405,7 +405,7 @@
     "multipleUrlsDesc3": "Timers are offset by 5-minute increments for each URL.",
     "multipleUrlsAddOnly": "Multiple URLs are only supported when adding tasks.",
     "tasksInfo1": "<strong>Tasks:</strong> requires <code>--download-archive</code> in <code>Command options for yt-dlp</code> can be set via presets or manually. Default presets already include this option.",
-    "tasksInfo2": "<strong>YouTube RSS:</strong> Use <code>channel_id</code> or <code>playlist_id</code> URLs. Other link types (custom names, handles, user profiles) are not supported.",
+    "tasksInfo2": "<strong>YouTube RSS:</strong> Use a channel ID URL with an optional <code>/videos</code>, <code>/shorts</code> or <code>/streams</code> tab. Playlist and watch links with <code>list</code> monitor the whole playlist.",
     "tasksInfo3": "<strong>Generic RSS/Atom:</strong> URL must end with <code>.rss</code> or <code>.atom</code>. If not possible, append <code>&amp;handler=rss</code> to existing query parameters, or add <code>#handler=rss</code> as a fragment.",
     "tasksInfo4": "<strong>RSS Monitoring Basics:</strong> Runs hourly independently. Timer controls scheduled downloads to yt-dlp. Disable <code>Enable Handler</code> to disable RSS monitoring.",
     "tasksInfo5": "<strong>Timer Requirement:</strong> if no supported handler matches the URL, you must set a CRON timer before saving.",

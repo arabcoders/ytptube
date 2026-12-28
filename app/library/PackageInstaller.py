@@ -3,9 +3,11 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
@@ -17,12 +19,31 @@ from .httpx_client import sync_client
 
 LOG = get_logger()
 
-YTDLP_MASTER_API_URL = "https://api.github.com/repos/yt-dlp/yt-dlp/commits/master"
-YTDLP_MASTER_URL = "https://github.com/yt-dlp/yt-dlp.git"
-
 
 def parse_version(v: str) -> tuple[int, ...]:
     return tuple(int("".join(filter(str.isdigit, part)) or "0") for part in v.strip().split("."))
+
+
+def github_source(version: str) -> tuple[str, str] | None:
+    if version == "master":
+        return "yt-dlp/yt-dlp", "master"
+    if version == "nightly":
+        return None
+
+    repo, _, ref = version.partition("@")
+    if (
+        re.fullmatch(r"[\w-]+/[\w-][\w.-]*", repo, re.ASCII)
+        and re.fullmatch(r"[\w+][\w.+-]*(?:/[\w+-][\w.+-]*)*", ref, re.ASCII)
+        and ".." not in ref
+    ):
+        return repo, ref
+
+    try:
+        Version(version)
+    except InvalidVersion as e:
+        msg = f"Invalid yt-dlp version '{version}'. Use a release, 'nightly', 'master', or 'owner/repo@ref'."
+        raise ValueError(msg) from e
+    return None
 
 
 class Packages:
@@ -70,17 +91,12 @@ class PackageInstaller:
         if "==" in pkg:
             pkg, version = pkg.split("==", 1)
 
-        if "yt_dlp" == pkg and version and version not in {"master", "nightly"}:
-            try:
-                Version(version)
-            except InvalidVersion as e:
-                msg = f"Invalid yt-dlp version '{version}'; expected 'nightly', 'master', or a valid version."
-                raise ValueError(msg) from e
-
+        source = github_source(version) if pkg == "yt_dlp" and version else None
         current_version: str | None = self._get_installed_version(pkg)
         target_version: str | None = version
+        install_version = version
         latest_revision: str | None = None
-        channel_state = self._get_channel_state() if "yt_dlp" == pkg else None
+        channel_state = self.read_channel(self.user_site) if "yt_dlp" == pkg else None
         channel_changed = bool(channel_state and version != channel_state.get("channel"))
 
         if "yt_dlp" == pkg and "nightly" == version:
@@ -98,27 +114,30 @@ class PackageInstaller:
                     extra={"package": pkg, "installed_version": installed_version, "latest_version": target_version},
                 )
                 return
-        elif "yt_dlp" == pkg and "master" == version:
-            latest_revision = self._get_master_revision()
+        elif source:
+            repo, ref = source
+            latest_revision = self._get_revision(repo, ref)
             installed_revision = (
                 channel_state.get("revision") if current_version and channel_state and not channel_changed else None
             )
             if installed_revision and not latest_revision:
-                LOG.info("Keeping the installed yt-dlp master because the latest revision could not be determined.")
+                LOG.info("Could not resolve '%s'. Keeping the installed yt-dlp revision.", version)
                 return
             if installed_revision and latest_revision and installed_revision == latest_revision:
                 LOG.info(
-                    "Package '%s' is already installed from the latest master revision; skipping installation.",
-                    pkg,
+                    "The installed yt-dlp revision for '%s' is up to date.",
+                    version,
                     extra={"package": pkg, "installed_revision": installed_revision},
                 )
                 return
+            install_version = f"git+https://github.com/{repo}.git@{latest_revision or ref}"
 
         is_current = bool(
             current_version
             and target_version
             and not channel_changed
-            and version not in {"master", "nightly"}
+            and not source
+            and version != "nightly"
             and (self.compare_versions(current_version, target_version))
         )
         if is_current:
@@ -151,12 +170,12 @@ class PackageInstaller:
         else:
             LOG.info("Package '%s' is not installed; installing it.", pkg, extra={"package": pkg})
 
-        installed = self._install_pkg(pkg, version=version)
+        installed = self._install_pkg(pkg, version=install_version)
         if installed and "yt_dlp" == pkg:
             if "nightly" == version and target_version:
                 self._set_channel_state({"channel": "nightly", "version": target_version})
-            elif "master" == version and latest_revision:
-                self._set_channel_state({"channel": "master", "revision": latest_revision})
+            elif source and version:
+                self._set_channel_state({"channel": version, "revision": latest_revision or ""})
             else:
                 self._set_channel_state(None)
 
@@ -220,17 +239,18 @@ class PackageInstaller:
         except InvalidSpecifier:
             return False
 
-    def _get_channel_state(self) -> dict[str, str] | None:
-        if not self.user_site:
+    @staticmethod
+    def read_channel(user_site: Path | None) -> dict[str, str] | None:
+        if not user_site:
             return None
         try:
-            state = json.loads((self.user_site / ".yt-dlp-channel.json").read_text())
+            state = json.loads((user_site / ".yt-dlp-channel.json").read_text())
             if not isinstance(state, dict) or not all(
                 isinstance(key, str) and isinstance(value, str) for key, value in state.items()
             ):
                 return None
             return state
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return None
 
     def _set_channel_state(self, state: dict[str, str] | None) -> None:
@@ -252,22 +272,30 @@ class PackageInstaller:
                 exc_info=True,
             )
 
-    def _get_master_revision(self) -> str | None:
+    def _get_revision(self, repo: str, ref: str) -> str | None:
+        if re.fullmatch(r"[0-9a-fA-F]{40}", ref):
+            return ref.lower()
+
+        url = f"https://api.github.com/repos/{repo}/commits/{quote(ref, safe='')}"
         try:
             with sync_client(timeout=5.0) as client:
-                resp = client.get(YTDLP_MASTER_API_URL, headers={"Accept": "application/vnd.github+json"})
+                resp = client.get(url, headers={"Accept": "application/vnd.github+json"})
                 if 200 == resp.status_code:
                     return resp.json().get("sha")
                 LOG.warning(
-                    "Failed to fetch yt-dlp master metadata: HTTP %s.",
+                    "Failed to resolve %s@%s: HTTP %s.",
+                    repo,
+                    ref,
                     resp.status_code,
-                    extra={"status_code": resp.status_code, "url": YTDLP_MASTER_API_URL},
+                    extra={"status_code": resp.status_code, "url": url},
                 )
         except Exception as e:
             LOG.warning(
-                "Failed to query yt-dlp master metadata: %s",
+                "Failed to resolve %s@%s: %s",
+                repo,
+                ref,
                 e,
-                extra={"url": YTDLP_MASTER_API_URL, "exception_type": type(e).__name__},
+                extra={"url": url, "exception_type": type(e).__name__},
                 exc_info=True,
             )
         return None
@@ -291,10 +319,10 @@ class PackageInstaller:
         if version:
             if "nightly" == version and "yt-dlp" == pkg:
                 cmd.extend(["--pre", pkg_name])
-            elif "master" == version and "yt-dlp" == pkg:
-                cmd.append(f"{pkg_name} @ git+{YTDLP_MASTER_URL}@master")
+            elif version.startswith("git+"):
+                cmd.append(f"{pkg_name} @ {version}" if pkg == "yt-dlp" else version)
             else:
-                cmd.append(version if str(version).startswith("git+") else f"{pkg_name}=={version}")
+                cmd.append(f"{pkg_name}=={version}")
         else:
             cmd.extend(["--disable-pip-version-check", pkg_name])
 
