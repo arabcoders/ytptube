@@ -7,6 +7,8 @@ type AppConfig = {
   remove_files: boolean;
   output_template: string;
   ytdlp_version: string;
+  ytdlp_channel: string;
+  ytdlp_revision: string;
   max_workers: number;
   max_workers_per_extractor: number;
   default_preset: string;

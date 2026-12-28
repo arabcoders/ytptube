@@ -96,7 +96,7 @@ class PackageInstaller:
         target_version: str | None = version
         install_version = version
         latest_revision: str | None = None
-        channel_state = self._get_channel_state() if "yt_dlp" == pkg else None
+        channel_state = self.read_channel(self.user_site) if "yt_dlp" == pkg else None
         channel_changed = bool(channel_state and version != channel_state.get("channel"))
 
         if "yt_dlp" == pkg and "nightly" == version:
@@ -239,17 +239,18 @@ class PackageInstaller:
         except InvalidSpecifier:
             return False
 
-    def _get_channel_state(self) -> dict[str, str] | None:
-        if not self.user_site:
+    @staticmethod
+    def read_channel(user_site: Path | None) -> dict[str, str] | None:
+        if not user_site:
             return None
         try:
-            state = json.loads((self.user_site / ".yt-dlp-channel.json").read_text())
+            state = json.loads((user_site / ".yt-dlp-channel.json").read_text())
             if not isinstance(state, dict) or not all(
                 isinstance(key, str) and isinstance(value, str) for key, value in state.items()
             ):
                 return None
             return state
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return None
 
     def _set_channel_state(self, state: dict[str, str] | None) -> None:

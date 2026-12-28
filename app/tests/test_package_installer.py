@@ -168,13 +168,12 @@ class TestInstalledAndLatest:
 
         inst._set_channel_state(state)
 
-        assert inst._get_channel_state() == state
+        assert PackageInstaller.read_channel(tmp_path) == state
 
     def test_state_malformed(self, tmp_path: Path) -> None:
-        inst = PackageInstaller(pkg_path=tmp_path)
         (tmp_path / ".yt-dlp-channel.json").write_text("not-json")
 
-        assert inst._get_channel_state() is None
+        assert PackageInstaller.read_channel(tmp_path) is None
 
     def test_state_removed(self, tmp_path: Path) -> None:
         inst = PackageInstaller(pkg_path=tmp_path)
@@ -182,7 +181,7 @@ class TestInstalledAndLatest:
 
         inst._set_channel_state(None)
 
-        assert inst._get_channel_state() is None
+        assert PackageInstaller.read_channel(tmp_path) is None
 
     @patch("app.library.PackageInstaller.sync_client")
     def test_master_revision(self, mock_client, tmp_path: Path) -> None:
@@ -334,16 +333,16 @@ class TestActionAndCheck:
             inst.action(f"yt_dlp=={channel}", upgrade=True)
             assert get.call_args.args[0] == "https://api.github.com/repos/user/yt-dlp-dev/commits/feat%2Fnew%2Fclient"
             assert run.call_args.args[0][-1] == "yt-dlp[default] @ git+https://github.com/user/yt-dlp-dev.git@abc123"
-            assert inst._get_channel_state() == {"channel": channel, "revision": "abc123"}
+            assert PackageInstaller.read_channel(tmp_path) == {"channel": channel, "revision": "abc123"}
             inst.action(f"yt_dlp=={channel}", upgrade=True)
             run.assert_called_once()
             inst.action(f"yt_dlp=={channel}", upgrade=True)
             assert run.call_args.args[0][-1].endswith("@def456")
-            assert inst._get_channel_state() == {"channel": channel, "revision": "def456"}
+            assert PackageInstaller.read_channel(tmp_path) == {"channel": channel, "revision": "def456"}
 
             inst.action("yt_dlp==2025.6.1", upgrade=True)
             assert run.call_args.args[0][-1] == "yt-dlp[default]==2025.6.1"
-            assert inst._get_channel_state() is None
+            assert PackageInstaller.read_channel(tmp_path) is None
 
     def test_commit_pin(self, tmp_path: Path) -> None:
         revision = "abc12345" * 5
@@ -439,7 +438,7 @@ class TestActionAndCheck:
             inst = PackageInstaller(pkg_path=tmp_path)
             inst.action("yt_dlp==nightly", upgrade=True)
         assert "--pre" in run.call_args.args[0]
-        assert inst._get_channel_state() == {"channel": "nightly", "version": "2025.6.2.2.dev0"}
+        assert PackageInstaller.read_channel(tmp_path) == {"channel": "nightly", "version": "2025.6.2.2.dev0"}
 
     def test_nightly_newer(self, tmp_path: Path) -> None:
         write_metadata(tmp_path, "yt-dlp", "2025.6.3.3.dev0")
@@ -492,7 +491,7 @@ class TestActionAndCheck:
             inst = PackageInstaller(pkg_path=tmp_path)
             inst.action("yt_dlp==nightly")
         assert "--pre" in run.call_args.args[0]
-        assert inst._get_channel_state() == {"channel": "nightly", "version": "2025.6.2.2.dev0"}
+        assert PackageInstaller.read_channel(tmp_path) == {"channel": "nightly", "version": "2025.6.2.2.dev0"}
 
     def test_nightly_restart(self, tmp_path: Path) -> None:
         write_metadata(tmp_path, "yt-dlp", "2025.6.2.2.dev0")
@@ -543,7 +542,7 @@ class TestActionAndCheck:
             http.return_value.__enter__.return_value = client
             inst.action("yt_dlp==master", upgrade=True)
         assert run.call_args.args[0][-1] == "yt-dlp[default] @ git+https://github.com/yt-dlp/yt-dlp.git@def456"
-        assert inst._get_channel_state() == {"channel": "master", "revision": "def456"}
+        assert PackageInstaller.read_channel(tmp_path) == {"channel": "master", "revision": "def456"}
 
     def test_master_lookup_failure(self, tmp_path: Path) -> None:
         write_metadata(tmp_path, "yt-dlp", "2025.6.1")
@@ -570,7 +569,7 @@ class TestActionAndCheck:
             inst = PackageInstaller(pkg_path=tmp_path)
             inst.action("yt_dlp==master")
         assert run.call_args.args[0][-1].endswith("@def456")
-        assert inst._get_channel_state() == {"channel": "master", "revision": "def456"}
+        assert PackageInstaller.read_channel(tmp_path) == {"channel": "master", "revision": "def456"}
 
     def test_master_restart(self, tmp_path: Path) -> None:
         write_metadata(tmp_path, "yt-dlp", "2025.6.1")

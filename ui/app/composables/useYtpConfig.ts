@@ -17,6 +17,8 @@ const state = reactive<ConfigState>({
     remove_files: false,
     output_template: '',
     ytdlp_version: '',
+    ytdlp_channel: '',
+    ytdlp_revision: '',
     max_workers: 20,
     max_workers_per_extractor: 2,
     default_preset: 'default',
