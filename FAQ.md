@@ -342,17 +342,20 @@ eyJuYW1lIjoibm9fcGxheWxpc3QiLCJjbGkiOiItLW5vLXBsYXlsaXN0IiwiX3R5cGUiOiJwcmVzZXQi
 
 # Install specific yt-dlp version?
 
-With `YTP_YTDLP_AUTO_UPDATE=true` (the default), set `YTP_YTDLP_VERSION` to a release such as `2025.07.21`, `nightly`, or `master`.
-Leave it unset for the latest stable release.
+With `YTP_YTDLP_AUTO_UPDATE=true` (the default), set `YTP_YTDLP_VERSION` to a release such as `2025.07.21`, `nightly`, 
+or `master`. Leave it unset for the latest stable release. To use a GitHub branch, tag, or commit, use `owner/repo@ref`. 
 
-To use a GitHub branch, tag, or commit, use `owner/repo@ref`. Only select a repository you trust. YTPTube runs its code.
+
+> [!IMPORTANT]
+> Only select a repository you trust. YTPTube WILL run the code from the selected repository.
+
 For example, this selects the `feat/youtube/sabr` branch of a fork:
 
 ```env
 YTP_YTDLP_VERSION=coletdjnz/yt-dlp-dev@feat/youtube/sabr
 ```
 
-Recreate the container to apply environment changes. At startup, YTPTube checks the selected branch for new commits.
+Recreate the container to apply environment changes. YTPTube checks the selected branch for new commits.
 To stay on one revision, replace the branch name with the full commit SHA.
 
 # Custom output template placeholders
@@ -379,7 +382,7 @@ YTPTube supports custom `ytp_*` placeholders in `yt-dlp` output template via the
 
 # Which YouTube URLs can a Task monitor through RSS?
 
-Use a channel ID URL such as `https://www.youtube.com/channel/UCUi3_cffYenmMTuWEsLHzqg` for the full channel feed.
+Use a channel ID URL such as `https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw` for the full channel feed.
 To monitor one tab, append `/videos`, `/shorts`, or `/streams`. If the URL uses an `@handle`, select **Convert URL**
 in the Task form. The conversion keeps the tab.
 
