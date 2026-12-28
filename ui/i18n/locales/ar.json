@@ -405,7 +405,7 @@
     "multipleUrlsDesc3": "يتم إزاحة المؤقتات بزيادات 5 دقائق لكل رابط.",
     "multipleUrlsAddOnly": "الروابط المتعددة مدعومة فقط عند إضافة المهام.",
     "tasksInfo1": "<strong>المهام:</strong> تتطلب <code>--download-archive</code> في <code>خيارات أوامر yt-dlp</code> ويمكن تعيينها عبر الإعدادات المسبقة أو يدوياً. الإعدادات المسبقة الافتراضية تتضمن هذا الخيار بالفعل.",
-    "tasksInfo2": "<strong><bdi>RSS</bdi> يوتيوب:</strong> استخدم روابط <code>channel_id</code> أو <code>playlist_id</code>. أنواع الروابط الأخرى (الأسماء المخصصة، المقابض، ملفات المستخدم) غير مدعومة.",
+    "tasksInfo2": "<strong><bdi>RSS</bdi> يوتيوب:</strong> استخدم رابطًا يحتوي على معرّف القناة. يمكنك إضافة <code>/videos</code> أو <code>/shorts</code> أو <code>/streams</code> لمتابعة تبويب واحد. عند استخدام رابط قائمة تشغيل أو رابط مشاهدة يحتوي على <code>list</code>، تتابع المهمة القائمة بأكملها.",
     "tasksInfo3": "<strong><bdi>RSS/Atom</bdi> عام:</strong> يجب أن ينتهي الرابط بـ <code>.rss</code> أو <code>.atom</code>. إذا لم يكن ذلك ممكناً، أضف <code>&amp;handler=rss</code> إلى معاملات الاستعلام الموجودة، أو أضف <code>#handler=rss</code> كجزء من الرابط.",
     "tasksInfo4": "<strong>أساسيات مراقبة <bdi>RSS</bdi>:</strong> تعمل كل ساعة بشكل مستقل. يتحكم المؤقت في التنزيلات المجدولة إلى <bdi>yt-dlp</bdi>. عطّل خيار <code>تفعيل المعالج</code> لتعطيل مراقبة <bdi>RSS</bdi>.",
     "tasksInfo5": "<strong>متطلب المؤقت:</strong> إذا لم يتطابق أي معالج مدعوم مع الرابط، يجب عليك تعيين مؤقت <bdi>CRON</bdi> قبل الحفظ.",

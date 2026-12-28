@@ -405,7 +405,7 @@
     "multipleUrlsDesc3": "Les minuteurs sont décalés par incréments de 5 minutes pour chaque URL.",
     "multipleUrlsAddOnly": "Les URL multiples sont uniquement prises en charge lors de l'ajout de tâches.",
     "tasksInfo1": "<strong>Tâches :</strong> nécessite <code>--download-archive</code> dans les <code>Options de commande pour yt-dlp</code>, peut être défini via les préréglages ou manuellement. Les préréglages par défaut incluent déjà cette option.",
-    "tasksInfo2": "<strong>RSS YouTube :</strong> Utilisez des URL <code>channel_id</code> ou <code>playlist_id</code>. Les autres types de liens (noms personnalisés, identifiants, profils utilisateur) ne sont pas pris en charge.",
+    "tasksInfo2": "<strong>RSS YouTube :</strong> Utilisez une URL avec l’identifiant de la chaîne, suivi au besoin de <code>/videos</code>, <code>/shorts</code> ou <code>/streams</code>. Avec un lien de playlist ou de vidéo contenant le paramètre <code>list</code>, la tâche surveille toute la playlist.",
     "tasksInfo3": "<strong>RSS/Atom générique :</strong> L'URL doit se terminer par <code>.rss</code> ou <code>.atom</code>. Si ce n'est pas possible, ajoutez <code>&amp;handler=rss</code> aux paramètres de requête existants, ou ajoutez <code>#handler=rss</code> comme fragment.",
     "tasksInfo4": "<strong>Principes de base de la surveillance RSS :</strong> S'exécute toutes les heures indépendamment. Le minuteur contrôle les téléchargements programmés vers yt-dlp. Désactivez <code>Activer le gestionnaire</code> pour désactiver la surveillance RSS.",
     "tasksInfo5": "<strong>Exigence de minuteur :</strong> si aucun gestionnaire pris en charge ne correspond à l'URL, vous devez définir un minuteur CRON avant d'enregistrer.",

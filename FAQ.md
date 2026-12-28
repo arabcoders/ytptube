@@ -372,6 +372,21 @@ YTPTube supports custom `ytp_*` placeholders in `yt-dlp` output template via the
 > [!NOTE]
 > `%(ytp_` placeholders are a YTPTube extension and not available via console or directly via yt-dlp.
 
+# Which YouTube URLs can a Task monitor through RSS?
+
+Use a channel ID URL such as `https://www.youtube.com/channel/UCUi3_cffYenmMTuWEsLHzqg` for the full channel feed.
+To monitor one tab, append `/videos`, `/shorts`, or `/streams`. If the URL uses an `@handle`, select **Convert URL**
+in the Task form. The conversion keeps the tab.
+
+If YouTube returns HTTP 404 for a tab feed, the handler reports the error and queues no items.
+
+Both `/playlist?list=...` and `/watch?v=...&list=...` monitor the playlist.
+The RSS handler ignores watch links without a `list` parameter.
+
+The handler checks existing and new Tasks hourly by default, independently of each Task's timer.
+The Task must be enabled, have **Enable Handler** on, and use a download archive.
+To run a Task only on its own timer, turn off **Enable Handler**.
+
 # How can I monitor sites without RSS feeds?
 
 See [Generic Task Definitions](docs/task-definitions.md) for complete documentation on how to create a generic task 
