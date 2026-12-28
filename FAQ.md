@@ -616,6 +616,24 @@ If the browser extractor fails, YTPTube falls back to the normal generic extract
 
 The Compose example saves the browser profile in `./chrome-config`, so cookies and settings survive container recreation.
 
+## How do I use cookies from the Chrome container?
+
+Sign in to the site in the Chrome container. In [`compose.yaml`](compose.yaml), uncomment this read-only mount
+under `services.ytptube.volumes`:
+
+```yaml
+- ./chrome-config/chromium:/chrome/chromium:ro
+```
+
+Recreate the YTPTube container with `docker compose up -d ytptube`. Add this to your preset's CLI options:
+
+```bash
+--cookies-from-browser chrome:/chrome/chromium
+```
+
+Allow about 30 seconds for Chrome to save cookie changes. Avoid mixing cookies from different accounts in the same preset.
+For a Kubernetes example, see [Discussion #726](https://github.com/arabcoders/ytptube/discussions/726).
+
 ## When does a dedicated extractor use the browser integration?
 
 When you set `YTP_BROWSER_URL`, dedicated extractors that support browser retries can use the configured browser

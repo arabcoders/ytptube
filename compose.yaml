@@ -19,6 +19,8 @@ services:
     volumes:
       - ./config:/config:rw
       - ./downloads:/downloads:rw
+      # Optional: read Chrome cookies with --cookies-from-browser chrome:/chrome/chromium
+      # - ./chrome-config/chromium:/chrome/chromium:ro
       # Replace the downloads bind mount above when using network storage.
       # - ./downloads:/downloads/local:rw
       # - nfs-data:/downloads/nfs:rw
