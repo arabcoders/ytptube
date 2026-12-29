@@ -173,13 +173,13 @@ This document describes the available endpoints and their usage. All endpoints r
     - [Connection](#connection)
     - [Authentication](#authentication-1)
     - [Message Format](#message-format)
-    - [Client Events (Client → Server)](#client-events-client--server)
+    - [Client Events (Client -> Server)](#client-events-client---server)
       - [`add_url`](#add_url)
       - [`item_cancel`](#item_cancel)
       - [`item_delete`](#item_delete)
       - [`item_start`](#item_start)
       - [`item_pause`](#item_pause)
-    - [Server Events (Server → Client)](#server-events-server--client)
+    - [Server Events (Server -> Client)](#server-events-server---client)
       - [Connection Events](#connection-events)
         - [`config_update`](#config_update)
         - [`connected`](#connected)
@@ -3601,9 +3601,23 @@ Binary image data with appropriate headers
 ---
 
 ### POST /api/retries/test
-**Purpose**: Test saved rules or a draft against an error.
+**Purpose**: Test a pattern, saved rules or a draft against an error.
 
-**Body**:
+**Body (pattern)**:
+```json
+{
+  "error": "HTTP Error 503",
+  "extractor": "example",
+  "match": { "pattern": "HTTP Error 50[234]", "regex": true, "extractor": "example" }
+}
+```
+
+**Response (pattern)**:
+```json
+{ "status": true }
+```
+
+**Body (saved rules or draft)**:
 ```json
 {
   "extractor": "example",
@@ -3616,6 +3630,7 @@ Binary image data with appropriate headers
 **Body Parameters**:
 - `error` (string, required): Nonempty error message.
 - `extractor` (string, optional): Default: `""`.
+- `match` (object, pattern test only): Required `pattern` string, optional `regex` (default: `false`) and `extractor` (default: `""`). Omit `attempt` and `rule`.
 - `attempt` (positive integer, optional): Default: `1`.
 - `rule` (object or `null`, optional): [Retry rule](#post-apiretries) with optional `id`. Default: `null`.
 
@@ -4899,7 +4914,7 @@ ws://localhost:8080/ws?apikey=ytp_<key>
 
 All WebSocket messages use JSON format with `event` and `data` fields:
 
-**Client → Server**:
+**Client -> Server**:
 ```json
 {
   "event": "event_name",
@@ -4907,7 +4922,7 @@ All WebSocket messages use JSON format with `event` and `data` fields:
 }
 ```
 
-**Server → Client**:
+**Server -> Client**:
 ```json
 {
   "event": "event_name",
@@ -4917,7 +4932,7 @@ All WebSocket messages use JSON format with `event` and `data` fields:
 
 ---
 
-### Client Events (Client → Server)
+### Client Events (Client -> Server)
 
 These events can be sent by the client to control downloads and queue operations.
 
@@ -5061,7 +5076,7 @@ Pause one or more active download items.
 
 ---
 
-### Server Events (Server → Client)
+### Server Events (Server -> Client)
 
 These events are emitted by the server and sent to connected WebSocket clients.
 

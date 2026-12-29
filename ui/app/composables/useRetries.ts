@@ -43,6 +43,14 @@ export const useRetries = () => {
     patch: (id: number, patch: Partial<RetryInput>) => send<RetryRule>(String(id), 'PATCH', patch),
     remove: (id: number) => send<RetryRule>(String(id), 'DELETE'),
     test: (input: RetryTest) => send<RetryResult>('test', 'POST', input),
+    testPattern: (
+      sample: Pick<RetryTest, 'error' | 'extractor'>,
+      { pattern, regex, extractor }: RetryInput,
+    ) =>
+      send<{ status: boolean }>('test', 'POST', {
+        ...sample,
+        match: { pattern, regex, extractor },
+      }),
     createRule,
     takeDraft: handoff.take,
   };

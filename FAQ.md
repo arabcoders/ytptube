@@ -108,8 +108,8 @@ to using **max concurrent downloads** field in preset add/edit form.
 
 ## How do I retry downloads for specific errors?
 
-Set **Maximum retries** under **Configuration > Retry Rules**. The default, `0`, disables all automatic retries.
-The initial rules match `HTTP Error 403`, `HTTP Error 410`, `HTTP Error 416`, and `bytes read`.
+Open **Configuration > Retry Rules > Global retry defaults** and set **Maximum retries**. The default, `0`, disables all automatic retries.
+The **HTTP errors** rule matches status codes `403`, `410`, `416`, and `522`. A separate rule matches `bytes read`.
 
 Enter part of the error message in **Error pattern** or turn on **Regular expression**. Both ignore case.
 Leave **Extractor** blank for all sites or enter a yt-dlp extractor key to limit the rule to one site.
@@ -128,7 +128,8 @@ Changing the rule or error does not reset the count. You can retry immediately f
 
 The highest priority wins. Ties use the longest delay for that retry, then the lowest rule ID.
 In **Retry Rules**, select **Test** and enter the error and retry number. The first retry is `1`.
-To check an unsaved change, select **Test draft with saved rules** in the editor. Neither test starts a download.
+To test one pattern, select **Test pattern** in the editor. Enter a sample error and select **Test**.
+You can edit the pattern in the test window. Neither test starts a download.
 
 ## How do I use a different preset for one retry?
 

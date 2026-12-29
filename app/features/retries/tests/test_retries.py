@@ -62,6 +62,21 @@ async def client(tmp_path: Path, test_client, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.asyncio
+async def test_pattern_only(client: TestClient) -> None:
+    async with asyncio.timeout(10):
+        await client.post("/api/retries/", json={"name": "Other", "pattern": "timeout"})
+        match = {"pattern": r"(?P<code>50[23])", "extractor": "Example", "regex": True}
+        sample = {"match": match, "extractor": "example", "error": "timeout 503"}
+        path = "/api/retries/test"
+        assert await (await client.post(path, json=sample)).json() == {"status": True}
+        assert await (await client.post(path, json={**sample, "extractor": "other"})).json() == {"status": False}
+        match["regex"] = False
+        assert await (await client.post(path, json=sample)).json() == {"status": False}
+        match.update(pattern="[", regex=True)
+        assert (await client.post(path, json=sample)).status == 400
+
+
+@pytest.mark.asyncio
 async def test_rule_edits(client: TestClient) -> None:
     async with asyncio.timeout(10):
         payload = {"name": "Transient", "pattern": "HTTP Error 50[234]", "regex": True, "delays": [10, 30]}

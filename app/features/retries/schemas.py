@@ -17,20 +17,12 @@ class RetryDefaults(BaseModel):
     fresh: bool = False
 
 
-class RetryRule(BaseModel):
+class RetryPattern(BaseModel):
     model_config = ConfigDict(strict=True, from_attributes=True)
 
-    id: RuleId | None = None
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    description: str = ""
     extractor: str = ""
     regex: bool = False
     pattern: str
-    delays: list[NonNegativeInt] = Field(default_factory=list)
-    attempts: Annotated[NonNegativeInt, Field(le=SQLITE_MAX)] | None = None
-    fresh: bool | None = None
-    priority: int = Field(default=0, ge=-SQLITE_MAX - 1, le=SQLITE_MAX)
-    enabled: bool = True
 
     @field_validator("extractor")
     @classmethod
@@ -51,11 +43,36 @@ class RetryRule(BaseModel):
                 raise ValueError(msg) from exc
         return value
 
+    def matches(self, extractor: str, error: str) -> bool:
+        if self.extractor and self.extractor != extractor.casefold():
+            return False
+        if self.regex:
+            return re.search(self.pattern, error, re.IGNORECASE) is not None
+        return self.pattern.casefold() in error.casefold()
 
-class Preview(BaseModel):
+
+class RetryRule(RetryPattern):
+    id: RuleId | None = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    description: str = ""
+    delays: list[NonNegativeInt] = Field(default_factory=list)
+    attempts: Annotated[NonNegativeInt, Field(le=SQLITE_MAX)] | None = None
+    fresh: bool | None = None
+    priority: int = Field(default=0, ge=-SQLITE_MAX - 1, le=SQLITE_MAX)
+    enabled: bool = True
+
+
+class Sample(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     extractor: str = ""
     error: str = Field(min_length=1)
+
+
+class PatternTest(Sample):
+    match: RetryPattern
+
+
+class Preview(Sample):
     attempt: int = Field(default=1, ge=1)
     rule: RetryRule | None = None

@@ -505,8 +505,7 @@
                   ? 'i-lucide-x'
                   : 'i-lucide-circle-help'
             "
-            :title="t('common.filterStatus')"
-            :description="
+            :title="
               testData.data.status === null
                 ? t('common.notTested')
                 : logicTest

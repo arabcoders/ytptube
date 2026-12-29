@@ -10,11 +10,13 @@
           icon="i-lucide-filter"
           @click="showFilter = !showFilter"
         >
-          {{ t('common.filter') }}
+          <span>{{ t('common.filter') }}</span>
         </UButton>
 
+        <RetrySettings ref="settings" />
+
         <UButton color="primary" variant="solid" size="sm" icon="i-lucide-plus" @click="edit()">
-          {{ t('common.add') }}
+          <span>{{ t('common.add') }}</span>
         </UButton>
 
         <UButton
@@ -24,8 +26,9 @@
           icon="i-lucide-play"
           @click="preview = true"
         >
-          {{ t('common.test') }}
+          <span>{{ t('common.test') }}</span>
         </UButton>
+
         <UButton
           color="neutral"
           variant="outline"
@@ -35,7 +38,7 @@
           :disabled="loading"
           @click="refresh()"
         >
-          {{ t('common.refresh') }}
+          <span>{{ t('common.refresh') }}</span>
         </UButton>
 
         <UInput
@@ -51,8 +54,6 @@
         />
       </template>
     </PageHeader>
-
-    <RetrySettings ref="settings" />
 
     <section class="space-y-4" :aria-label="t('retries.title')" :aria-busy="loading">
       <UAlert
@@ -99,10 +100,6 @@
               <span class="inline-flex items-center gap-1.5">
                 <UIcon name="i-lucide-list-ordered" class="size-3.5" />
                 {{ t('presets.priority', { priority: rule.priority }) }}
-              </span>
-              <span class="inline-flex items-center gap-1">
-                <UIcon name="i-lucide-hash" class="size-3.5" />
-                {{ rule.id }}
               </span>
             </div>
           </div>
@@ -263,11 +260,15 @@
       v-bind="editor"
       open
       :defaults="defaults"
-      :revision="revision"
       @update:open="editor = undefined"
       @saved="load()"
     />
-    <RetryPreview v-if="preview" v-model:open="preview" :revision="revision" />
+    <RetryPreview
+      v-if="preview"
+      v-model:open="preview"
+      :revision="revision"
+      :attempts="settings?.current?.values.attempts ?? 0"
+    />
   </main>
 </template>
 

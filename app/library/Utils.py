@@ -1315,9 +1315,9 @@ def get_channel_images(thumbnails: list[dict]) -> dict:
 
         ratio = width / height
 
-        if 0.55 <= ratio <= 0.75:  # portrait → poster
+        if 0.55 <= ratio <= 0.75:  # portrait -> poster
             artwork["poster"] = url
-        elif 0.9 <= ratio <= 1.1:  # square → thumb
+        elif 0.9 <= ratio <= 1.1:  # square -> thumb
             artwork.setdefault("thumb", url)
         elif ratio >= 5:  # very wide
             artwork["banner"] = url

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from app.features.core.schemas import CEAction, CEFeature, ConfigEvent
 from app.features.core.utils import api_error_response, format_validation_errors, normalize_pagination
 from app.features.retries.repository import RuleInUseError
-from app.features.retries.schemas import SQLITE_MAX, Preview
+from app.features.retries.schemas import SQLITE_MAX, PatternTest, Preview
 from app.features.retries.service import Retries
 from app.library.Events import EventBus, Events
 from app.library.router import route
@@ -80,7 +80,11 @@ async def retry_write(request: Request, notify: EventBus) -> Response:
 @route("POST", "api/retries/test/", name="retry_test")
 async def retry_test(request: Request) -> Response:
     try:
-        sample = Preview.model_validate(await request.json())
+        data = await request.json()
+        if isinstance(data, dict) and "match" in data:
+            test = PatternTest.model_validate(data)
+            return web.json_response({"status": test.match.matches(test.extractor, test.error)})
+        sample = Preview.model_validate(data)
     except ValueError as exc:
         return _invalid(exc)
     policy = await Retries.get_instance().policy()

@@ -44,13 +44,13 @@ async def test_clean_install(store: SqliteStore, monkeypatch: pytest.MonkeyPatch
     await Retries.get_instance().start()
     assert not await Migration(Config.get_instance()).should_run()
     policy = await Retries.get_instance().policy()
-    assert sorted(rule.pattern for rule in policy.rules) == [
-        "HTTP Error 403",
-        "HTTP Error 410",
-        "HTTP Error 416",
-        "bytes read",
-    ]
-    assert all(not rule.regex and not rule.extractor and not rule.delays for rule in policy.rules)
+    rules = {rule.name: rule for rule in policy.rules}
+    assert rules.keys() == {"HTTP errors", "bytes read"}
+    assert all(not rule.extractor and not rule.delays for rule in policy.rules)
+    for code in (403, 410, 416, 522):
+        assert policy.match("Example", f"http error {code}: failed", 1).rule == rules["HTTP errors"]
+    assert policy.match("Example", "HTTP Error 4030", 1).rule is None
+    assert policy.match("Example", "10 bytes read", 1).rule == rules["bytes read"]
     decision = policy.match("YouTube", "http error 403", 2)
     assert (decision.limit, decision.delay, decision.fresh) == (2, 60, True)
     async with get_session() as session, session.begin():
@@ -87,7 +87,7 @@ value = "[downloads.retry_errors]"
     assert source.read_bytes() == before.replace(b"\n[downloads.retry_errors]", b"\n[downloads.retry_errors_backup]")
     assert source.stat().st_mode & 0o777 == 0o640
     policy = await Retries.get_instance().policy()
-    assert len({rule.name for rule in policy.rules}) == 8
+    assert len({rule.name for rule in policy.rules}) == 6
     assert {rule.priority for rule in policy.rules} == {0}
     assert {rule.extractor for rule in policy.rules} == {"", "youtube"}
     assert any(rule.pattern == " reset " and not rule.regex for rule in policy.rules)
@@ -101,7 +101,7 @@ value = "[downloads.retry_errors]"
     Config._reset_singleton()
     source.write_text("[downloads.retry_errors]\nglobal = [403]\n", encoding="utf-8")
     await Retries.get_instance().start()
-    assert len((await Retries.get_instance().policy()).rules) == 8
+    assert len((await Retries.get_instance().policy()).rules) == 6
 
 
 @pytest.mark.asyncio
@@ -194,7 +194,7 @@ async def test_import_rollback(store: SqliteStore, tmp_path: Path) -> None:
     await store.execute_raw("DROP TRIGGER interrupt")
     await Retries.get_instance().start()
     assert "[downloads.retry_errors_backup]" in source.read_text(encoding="utf-8")
-    assert len(await store.fetch_raw("SELECT * FROM retry_rules")) == 5
+    assert len(await store.fetch_raw("SELECT * FROM retry_rules")) == 3
 
 
 @pytest.mark.asyncio

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -79,14 +78,8 @@ class Policy:
             return result
 
         winner = None
-        text = error.casefold()
         for rule in self.rules:
-            if not rule.enabled or (rule.extractor and rule.extractor.casefold() != extractor.casefold()):
-                continue
-            if rule.regex:
-                if not re.search(rule.pattern, error, re.IGNORECASE):
-                    continue
-            elif rule.pattern.casefold() not in text:
+            if not rule.enabled or not rule.matches(extractor, error):
                 continue
             delay = rule.delays[min(attempt, len(rule.delays)) - 1] if rule.delays else self.defaults.delay
             rank = (rule.priority, delay, -rule.id if rule.id is not None else -float("inf"))

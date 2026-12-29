@@ -4,6 +4,7 @@ import { useRetries } from '~/composables/useRetries';
 import type { RetryRule } from '~/types/retries';
 import * as utils from '~/utils';
 import {
+  attemptOptions,
   defaultLabels,
   exportRetry,
   importRetry,
@@ -76,6 +77,26 @@ describe('useRetries', () => {
     expect(useRetries().takeDraft()).toEqual({ extractor: 'youtube', pattern: error });
     expect(useRetries().takeDraft()).toBeNull();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('isolates pattern tests', async () => {
+    const request = spyOn(utils, 'request').mockResolvedValue(Response.json({ status: false }));
+    const sample = { error: 'Timeout', extractor: 'example' };
+    expect(await useRetries().testPattern(sample, rule)).toEqual({ status: false });
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
+      ...sample,
+      match: { extractor: rule.extractor, regex: rule.regex, pattern: rule.pattern },
+    });
+  });
+
+  it('offers exhausted attempts', () => {
+    const t = (key: string) => key;
+    expect(attemptOptions(0, 1, '', t).map((item) => item.value)).toEqual([1]);
+    const items = attemptOptions(3, 1, '', t);
+    expect(items.map((item) => item.value)).toEqual([1, 2, 3, 4]);
+    expect(items.at(-1)?.label).toContain('retries.status.exhausted');
+    const large = attemptOptions(1000000, 201, '345', t);
+    expect(large.slice(-4).map((item) => item.value)).toEqual([201, 345, 1000000, 1000001]);
   });
 
   it('previews edited rule', async () => {

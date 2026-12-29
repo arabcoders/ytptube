@@ -14,7 +14,7 @@
     @update:open="guard.handleOpenChange"
   >
     <template #body>
-      <form id="retryForm" ref="form" autocomplete="off" class="space-y-6" @submit.prevent="save">
+      <form id="retryForm" autocomplete="off" class="space-y-6" @submit.prevent="save">
         <FormSubmitError :message="submission.message.value" @dismiss="submission.clear" />
 
         <details :open="!id && !initial.pattern" class="ytp-card-padded-lg">
@@ -105,7 +105,6 @@
           <USwitch v-model="draft.regex" :label="t('retries.regex')" class="self-center" />
           <UFormField
             :label="t('retries.pattern')"
-            :help="t('retries.patternHelp')"
             class="sm:col-span-2"
             :error="fields.pattern"
             required
@@ -119,9 +118,9 @@
                 size="sm"
                 class="whitespace-normal"
                 :disabled="saving"
-                @click="preview = form?.reportValidity() ?? false"
+                @click="openTest"
               >
-                {{ t('retries.testDraft') }}
+                {{ t('retries.testPattern') }}
               </UButton>
             </template>
             <UTextarea
@@ -209,16 +208,92 @@
       </div>
     </template>
   </UModal>
-  <RetryPreview
-    v-if="preview"
-    v-model:open="preview"
-    :rule="{ ...draft, id }"
-    :revision="revision"
-  />
+  <UModal
+    v-model:open="testing"
+    :title="t('retries.testPattern')"
+    :dismissible="!busy"
+    :close="!busy"
+    :ui="{ content: 'w-full sm:max-w-5xl' }"
+  >
+    <template #body>
+      <form
+        id="patternTestForm"
+        class="space-y-5"
+        autocomplete="off"
+        @submit.stop.prevent="runTest"
+      >
+        <FormSubmitError :message="test.message.value" @dismiss="test.clear" />
+        <UFormField :label="t('common.extractor')" :hint="draft.extractor || t('common.all')">
+          <UInput
+            v-model="sample.extractor"
+            icon="i-lucide-globe"
+            size="lg"
+            class="w-full"
+            dir="ltr"
+            :disabled="busy"
+          />
+        </UFormField>
+        <UFormField :label="t('common.error')" required>
+          <UTextarea
+            v-model="sample.error"
+            :rows="3"
+            size="lg"
+            class="w-full"
+            dir="ltr"
+            :disabled="busy"
+            required
+          />
+        </UFormField>
+        <UFormField :label="t('retries.pattern')" :error="test.fields.value.pattern" required>
+          <template #hint>
+            <USwitch v-model="draft.regex" :label="t('retries.regex')" :disabled="busy" />
+          </template>
+          <UTextarea
+            v-model="draft.pattern"
+            dir="ltr"
+            :rows="3"
+            size="lg"
+            :disabled="busy"
+            class="w-full"
+            :ui="{ base: 'font-mono' }"
+            required
+          />
+        </UFormField>
+        <UAlert
+          role="status"
+          variant="soft"
+          :color="matched === null ? 'neutral' : matched ? 'success' : 'error'"
+          :icon="
+            matched === null ? 'i-lucide-circle-help' : matched ? 'i-lucide-check' : 'i-lucide-x'
+          "
+          :title="
+            matched === null
+              ? t('common.notTested')
+              : matched
+                ? t('common.matched')
+                : t('common.notMatched')
+          "
+        />
+      </form>
+    </template>
+    <template #footer>
+      <div class="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <UButton
+          type="submit"
+          form="patternTestForm"
+          icon="i-lucide-play"
+          class="justify-center"
+          :loading="busy"
+          :disabled="busy || !sample.error.trim() || !draft.pattern.trim()"
+        >
+          {{ t('common.test') }}
+        </UButton>
+      </div>
+    </template>
+  </UModal>
 </template>
 
 <script setup lang="ts">
-import RetryPreview from '~/components/RetryPreview.vue';
 import { useRetries } from '~/composables/useRetries';
 import type { RetryInput, RetryLabels } from '~/types/retries';
 import { delayLabel, importRetry, retryInput } from '~/utils/retries';
@@ -227,7 +302,6 @@ const open = defineModel<boolean>('open', { required: true });
 const props = defineProps<{
   initial: Partial<RetryInput>;
   id?: number;
-  revision: number;
   defaults: RetryLabels;
 }>();
 const emit = defineEmits<{ saved: [] }>();
@@ -246,8 +320,35 @@ const draft = reactive({
     return delays.value ? delays.value.split(',').map(Number) : [];
   },
 });
-const form = ref<HTMLFormElement | null>(null);
-const preview = ref(false);
+const testing = ref(false);
+const busy = ref(false);
+const test = useFormSubmit();
+const matched = ref<boolean | null>(null);
+const sample = reactive({ extractor: '', error: '' });
+let firstTest = true;
+const openTest = () => {
+  if (firstTest) {
+    sample.extractor = draft.extractor;
+    sample.error = draft.regex ? '' : draft.pattern;
+    firstTest = false;
+  }
+  testing.value = true;
+};
+
+watch([sample, () => draft.pattern, () => draft.regex, () => draft.extractor], () => {
+  matched.value = null;
+  test.clear();
+});
+
+const runTest = async () => {
+  if (busy.value) return;
+  busy.value = true;
+  matched.value = null;
+  const result = await test.run(() => retries.testPattern(sample, draft));
+  matched.value = result?.status ?? null;
+  busy.value = false;
+};
+
 const saving = ref(false);
 const { isDirty, markClean } = useDirtyState(draft);
 markClean();

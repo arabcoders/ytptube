@@ -1,7 +1,7 @@
 <template>
   <UModal
     v-model:open="open"
-    :title="rule ? t('retries.testDraft') : t('common.test')"
+    :title="t('common.test')"
     :description="t('retries.precedence')"
     :dismissible="!busy"
     :ui="{
@@ -26,13 +26,13 @@
             />
           </UFormField>
           <UFormField :label="t('retries.attempt')" required>
-            <UInput
-              v-model.number="sample.attempt"
-              icon="i-lucide-hash"
+            <USelectMenu
+              v-model="sample.attempt"
+              v-model:search-term="search"
+              :items="options"
+              value-key="value"
+              icon="i-lucide-repeat"
               size="lg"
-              type="number"
-              min="1"
-              required
               class="w-full"
               :disabled="busy"
             />
@@ -79,12 +79,8 @@
               <UIcon name="i-lucide-badge-check" class="size-3.5 shrink-0" />
               {{ t('retries.rule') }}
             </dt>
-            <dd class="flex flex-wrap items-center gap-1.5 font-semibold">
+            <dd class="font-semibold">
               <bdi>{{ result.rule.name }}</bdi>
-              <span v-if="result.rule.id !== null" dir="ltr">#{{ result.rule.id }}</span>
-              <UBadge v-if="rule && (rule.id ?? null) === result.rule.id" size="sm" variant="soft">
-                {{ t('retries.draft') }}
-              </UBadge>
             </dd>
           </div>
           <div class="min-w-0 space-y-1">
@@ -131,19 +127,38 @@
 
 <script setup lang="ts">
 import { useRetries } from '~/composables/useRetries';
-import type { RetryResult, RetryTest } from '~/types/retries';
+import type { RetryResult } from '~/types/retries';
+import { attemptOptions } from '~/utils/retries';
 
 const open = defineModel<boolean>('open', { required: true });
-const props = defineProps<{ rule?: RetryTest['rule']; revision: number }>();
+const props = defineProps<{ attempts: number; revision: number }>();
 const { t } = useI18n();
 const retries = useRetries();
 const submission = useFormSubmit();
 const busy = ref(false);
 const result = ref<RetryResult | null>(null);
-const sample = reactive({
-  extractor: props.rule?.extractor ?? '',
-  error: props.rule && !props.rule.regex ? props.rule.pattern : '',
-  attempt: 1,
+const sample = reactive({ extractor: '', error: '', attempt: 1 });
+const search = ref('');
+const override = ref(0);
+const limit = computed(() => Math.max(props.attempts, override.value));
+const options = computed(() => attemptOptions(limit.value, sample.attempt, search.value, t));
+
+watch(
+  () => props.revision,
+  async (revision) => {
+    const rules = await submission.run(retries.all);
+    if (rules && revision === props.revision) {
+      override.value = rules.reduce(
+        (max, rule) => (rule.enabled ? Math.max(max, rule.attempts ?? 0) : max),
+        0,
+      );
+    }
+  },
+  { immediate: true },
+);
+
+watch(limit, (max) => {
+  if (sample.attempt > max + 1) sample.attempt = 1;
 });
 
 watch([sample, () => props.revision], () => {
@@ -156,7 +171,7 @@ const run = async () => {
   busy.value = true;
   const revision = props.revision;
   result.value = null;
-  const response = await submission.run(() => retries.test({ ...sample, rule: props.rule }));
+  const response = await submission.run(() => retries.test({ ...sample }));
   if (revision === props.revision) result.value = response;
   busy.value = false;
 };

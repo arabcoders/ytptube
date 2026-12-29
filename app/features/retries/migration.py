@@ -21,7 +21,6 @@ if TYPE_CHECKING:
     from app.library.config import Config
 
 LOG = get_logger()
-BUILT_INS = ("HTTP Error 403", "HTTP Error 410", "HTTP Error 416", "bytes read")
 
 
 def _rule(value: object, field: str, scope: str, sequence: int) -> RetryRule:
@@ -128,7 +127,10 @@ class Migration(FeatureMigration):
             msg = "downloads.retry_errors must be a table"
             raise ValueError(msg)
 
-        rules = [RetryRule(name=pattern, pattern=pattern) for pattern in BUILT_INS]
+        rules = [
+            RetryRule(name="HTTP errors", pattern=r"HTTP Error (403|410|416|522)\b", regex=True),
+            RetryRule(name="bytes read", pattern="bytes read"),
+        ]
         counts: dict[str, int] = {}
         for name, values in entries.items():
             field = f"downloads.retry_errors.{name}"

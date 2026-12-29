@@ -75,4 +75,22 @@ export const defaultLabels = (
 };
 
 export const delayLabel = (delays: number[], t: (key: string) => string) =>
-  delays.map((delay) => retryDuration(delay, t)).join(' → ');
+  delays.map((delay) => retryDuration(delay, t)).join(' -> ');
+
+export const attemptOptions = (
+  limit: number,
+  selected: number,
+  search: string,
+  t: (key: string) => string,
+) => {
+  const attempts = new Set(Array.from({ length: Math.min(limit, 100) }, (_, i) => i + 1));
+  for (const value of [selected, Number(search), limit, limit + 1]) {
+    if (Number.isInteger(value) && value > 0 && value <= limit + 1) attempts.add(value);
+  }
+  return [...attempts]
+    .sort((a, b) => a - b)
+    .map((value) => ({
+      value,
+      label: `${t('common.retry')} ${value}${value > limit && limit > 0 ? ` (${t('retries.status.exhausted')})` : ''}`,
+    }));
+};
