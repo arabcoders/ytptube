@@ -2,6 +2,7 @@ import json
 import sqlite3
 import stat
 from contextlib import closing
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -398,14 +399,83 @@ def test_download_list(tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["items"][0]["cookies"] == "secret"
 
 
-def test_api_error_json(tmp_path, monkeypatch, capsys):
+def test_api_query(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.Config, "get_instance", lambda: config(tmp_path))
+    monkeypatch.setenv("YTP_API_URL", "https://server.test/prefix/")
+    monkeypatch.setenv("YTP_API_TOKEN", "test-token")
+    calls = []
+
+    def request(method, url, **kwargs):
+        calls.append((method, url, kwargs["headers"], kwargs["content"]))
+        return httpx.Response(200, json={"items": [1, 2]})
+
+    monkeypatch.setattr(cli.httpx, "request", request)
+    path = "/api/retries/?page=2&tag=one&tag=a%2Bb"
+    assert cli.main(["api", path, "--json"]) == 0
+    assert calls == [("GET", f"https://server.test/prefix{path}", {"Authorization": "Bearer test-token"}, None)]
+    assert json.loads(capsys.readouterr().out) == {"items": [1, 2]}
+
+
+@pytest.mark.parametrize("flags", [["-d-"], ["-d", "-"], ["--data", "-"], ["-d", "@-"], ["--file", "-"]])
+def test_api_stdin(tmp_path, monkeypatch, capsys, flags):
+    monkeypatch.setattr(cli.Config, "get_instance", lambda: config(tmp_path))
+    data = '[\n  {"name": "café", "enabled": false}\n]\n'
+    monkeypatch.setattr(cli.sys, "stdin", StringIO(data))
+
+    def request(method, url, **kwargs):
+        assert method == "POST"
+        assert kwargs["headers"]["Content-Type"] == "application/json"
+        assert kwargs["content"] == data
+        return httpx.Response(200, json={"status": "ok"})
+
+    monkeypatch.setattr(cli.httpx, "request", request)
+    assert cli.main(["api", "/api/example", *flags]) == 0
+    assert capsys.readouterr().out == "status: ok\n"
+
+
+def test_api_method(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.Config, "get_instance", lambda: config(tmp_path))
+    calls = []
+
+    def request(method, url, **kwargs):
+        calls.append((method, kwargs["content"]))
+        return httpx.Response(204)
+
+    monkeypatch.setattr(cli.httpx, "request", request)
+    payload = tmp_path / "data.json"
+    payload.write_text("null")
+    assert cli.main(["api", "/api/retries/7", "-X", "patch", "-d", '{"enabled":false}']) == 0
+    assert cli.main(["api", "--file", str(payload), "/api/example"]) == 0
+    assert cli.main(["api", "--method", "DELETE", "/api/retries/7", "--json"]) == 0
+    assert calls == [("PATCH", '{"enabled":false}'), ("POST", "null"), ("DELETE", None)]
+    assert capsys.readouterr().out == "null\n"
+
+
+@pytest.mark.parametrize(
+    ("args", "error"),
+    [
+        (["/api/retries/", "-d-"], "Invalid JSON body"),
+        (["https://other.test/api/retries/"], "endpoint path"),
+        (["//other.test/api/retries/"], "endpoint path"),
+    ],
+)
+def test_api_invalid(tmp_path, monkeypatch, capsys, args, error):
+    monkeypatch.setattr(cli.Config, "get_instance", lambda: config(tmp_path))
+    monkeypatch.setattr(cli.sys, "stdin", StringIO('{"enabled":'))
+    monkeypatch.setattr(cli.httpx, "request", lambda *a, **kw: pytest.fail("Unexpected HTTP request"))
+    assert cli.main(["api", *args, "--json"]) == 1
+    assert error in json.loads(capsys.readouterr().out)["error"]
+
+
+@pytest.mark.parametrize("args", [["tasks", "list"], ["api", "/api/retries/"]])
+def test_api_error_json(tmp_path, monkeypatch, capsys, args):
     monkeypatch.setattr(cli.Config, "get_instance", lambda: config(tmp_path))
     monkeypatch.setattr(
         cli.httpx,
         "request",
         lambda *args, **kwargs: httpx.Response(401, json={"error": "Unauthorized.", "code": "auth"}),
     )
-    assert cli.main(["tasks", "list", "--json"]) == 1
+    assert cli.main([*args, "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {"error": "Unauthorized.", "code": "auth"}
 
 

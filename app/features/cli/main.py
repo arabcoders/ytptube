@@ -13,7 +13,7 @@ import tomllib
 from contextlib import closing
 from getpass import getpass
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -119,6 +119,24 @@ def _parser() -> argparse.ArgumentParser:
     downloads.register(sub, output)
     resources.register(sub, output)
     operations.register(sub, output)
+    api = sub.add_parser(
+        "api",
+        help="Call a YTPTube API endpoint.",
+        description="Send a JSON request to the configured YTPTube server.",
+        epilog="""Examples:
+  cli api '/api/retries/?page=2&per_page=10' --json
+  cli api /api/retries/7 -X PATCH -d '{"enabled":true}'
+  cli api /api/retries/test/ -d- < sample.json
+  echo '{"enabled":true}' | cli api /api/retries/7 -X PATCH -d-""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    output(api)
+    api.add_argument("path", help="Endpoint path, including any query string.")
+    api.add_argument("-X", "--method", type=str.upper, help="HTTP method (default: GET, or POST with data).")
+    body = api.add_mutually_exclusive_group()
+    body.add_argument("-d", "--data", help="JSON body. Use -d- or --data - to read from stdin.")
+    body.add_argument("--file", help="Path to a JSON file for the request body.")
+
     cli_config = sub.add_parser(
         "config",
         help="Manage the server URL and API token.",
@@ -206,15 +224,20 @@ def _request(
     *,
     params: dict | None = None,
     body: object = None,
+    raw_json: str | None = None,
     json_output: bool = False,
 ) -> object:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    if raw_json is not None:
+        headers["Content-Type"] = "application/json"
     try:
         response = httpx.request(
             method,
             f"{url.rstrip('/')}/{path.lstrip('/')}",
             params=params,
             json=body,
-            headers={"Authorization": f"Bearer {token}"} if token else {},
+            content=raw_json,
+            headers=headers,
             timeout=30,
         )
     except (httpx.HTTPError, ValueError) as exc:
@@ -236,6 +259,30 @@ def _request(
             status_code=response.status_code,
         )
     return value
+
+
+def _api(args: argparse.Namespace, url: str, token: str | None) -> int:
+    path = urlsplit(args.path)
+    if path.scheme or path.netloc or not path.path:
+        message = "Use an endpoint path such as /api/retries/. Set the server with --url."
+        raise ValueError(message)
+
+    data = args.data
+    if data in ("-", "@-") or args.file == "-":
+        data = sys.stdin.read()
+    elif args.file is not None:
+        data = Path(args.file).read_text(encoding="utf-8")
+    if data is not None:
+        try:
+            json.loads(data)
+        except json.JSONDecodeError as exc:
+            message = f"Invalid JSON body: {exc}"
+            raise ValueError(message) from exc
+
+    method = args.method or ("POST" if data is not None else "GET")
+    value = _request(method, url, args.path, token, raw_json=data, json_output=args.json_output)
+    _display(value, json_output=args.json_output)
+    return 0
 
 
 def _display(value: object, *, json_output: bool) -> None:
@@ -263,6 +310,8 @@ def _display(value: object, *, json_output: bool) -> None:
     elif isinstance(value, dict):
         for key, item in value.items():
             _display_field(key, item)
+    elif value is not None:
+        print(value)  # noqa: T201
 
 
 def _display_field(key: object, value: object) -> None:
@@ -468,6 +517,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         raw_token = _token_input(args.token) or os.environ.get("YTP_API_TOKEN") or toml.get("token")
         token = resolve_secret(raw_token, base_dir=config_file.parent) if raw_token else None
+        if args.command == "api":
+            return _api(args, url, token)
 
         modules = {
             "downloads": downloads,
