@@ -1,10 +1,10 @@
-import { fetchEventSource } from '@microsoft/fetch-event-source';
-import type { EventSourceMessage } from '@microsoft/fetch-event-source';
+import { fetchEventSource } from '~/utils/fetchEventSource';
+import type { EventSourceMessage } from '~/types/events';
 import { useStorage } from '@vueuse/core';
 import { computed, ref } from 'vue';
 
 import type { TerminalSessionItem, TerminalSessionsResponse } from '~/types';
-import { parse_api_error, parse_api_response, request, uri } from '~/utils';
+import { parse_api_error, parse_api_response, request } from '~/utils';
 
 const t = (key: string, named: Record<string, unknown> = {}): string =>
   useNuxtApp().$i18n?.t(key, named) ?? key;
@@ -559,9 +559,7 @@ const connectStream = async (): Promise<void> => {
     search.set('since', sessionState.value.lastEventId);
   }
 
-  const url = uri(
-    `/api/system/terminal/${encodeURIComponent(sessionState.value.sessionId)}/stream${search.size > 0 ? `?${search.toString()}` : ''}`,
-  );
+  const url = `/api/system/terminal/${encodeURIComponent(sessionState.value.sessionId)}/stream${search.size > 0 ? `?${search.toString()}` : ''}`;
 
   const headers: Record<string, string> = {
     Accept: 'text/event-stream',
@@ -573,9 +571,7 @@ const connectStream = async (): Promise<void> => {
 
   try {
     await fetchEventSource(url, {
-      method: 'GET',
       headers,
-      credentials: 'same-origin',
       signal: controller.signal,
       openWhenHidden: true,
       onopen: async (response) => {

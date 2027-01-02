@@ -1,26 +1,20 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, mock, spyOn } from 'bun:test';
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  beforeEach,
+  afterAll,
+  afterEach,
+  mock,
+  spyOn,
+} from 'bun:test';
 import { ref } from 'vue';
+import type { FetchEventSourceInit } from '~/types/events';
+import * as events from '~/utils/fetchEventSource';
 import { createMockResponse } from '../helpers/mockResponse';
 
 type StorageEntry<T> = ReturnType<typeof ref<T>>;
-
-type MockEventSourceMessage = {
-  event: string;
-  id?: string;
-  data: string;
-};
-
-type MockFetchEventSourceOptions = {
-  method: string;
-  headers: Record<string, string>;
-  credentials: RequestCredentials;
-  signal: AbortSignal;
-  openWhenHidden: boolean;
-  onopen: (response: Response) => Promise<void> | void;
-  onmessage: (event: MockEventSourceMessage) => Promise<void> | void;
-  onclose: () => Promise<void> | void;
-  onerror: (error: unknown) => unknown;
-};
 
 const runtimeConfig = {
   app: {
@@ -61,17 +55,14 @@ mock.module('@vueuse/core', () => ({
 }));
 
 const fetchEventSourceMock = mock(
-  async (_url: string, _options: MockFetchEventSourceOptions): Promise<void> => {},
+  async (_url: string, _options: FetchEventSourceInit): Promise<void> => {},
 );
-
-mock.module('@microsoft/fetch-event-source', () => ({
-  fetchEventSource: fetchEventSourceMock,
-}));
 
 let utils: Awaited<typeof import('~/utils/index')>;
 let useConsoleSession: typeof import('~/composables/useConsoleSession').useConsoleSession;
 
 beforeAll(async () => {
+  mock.module('~/utils/fetchEventSource', () => ({ fetchEventSource: fetchEventSourceMock }));
   utils = await import('~/utils/index');
   ({ useConsoleSession } = await import('~/composables/useConsoleSession'));
 });
@@ -80,6 +71,11 @@ beforeEach(() => {
   storageMap.clear();
   useStorageFn.mockClear();
   fetchEventSourceMock.mockClear();
+});
+
+const originalStream = events.fetchEventSource;
+afterAll(() => {
+  mock.module('~/utils/fetchEventSource', () => ({ fetchEventSource: originalStream }));
 });
 
 afterEach(() => {
@@ -185,9 +181,9 @@ describe('useConsoleSession', () => {
     }
 
     const [streamUrl, streamOptions] = streamCall;
-    expect(streamUrl).toContain('/base-path/api/system/terminal/sess-restore/stream?since=42');
+    expect(streamUrl).toContain('/api/system/terminal/sess-restore/stream?since=42');
     expect(streamOptions.headers['Last-Event-ID']).toBe('42');
-    expect(streamOptions.method).toBe('GET');
+    expect(streamOptions.openWhenHidden).toBeTrue();
 
     requestSpy.mockRestore();
   });
@@ -602,7 +598,7 @@ describe('useConsoleSession', () => {
     expect(session.state.value.transcript).toEqual(['restored output\n']);
 
     const streamCall = fetchEventSourceMock.mock.calls.at(-1);
-    expect(streamCall?.[0]).toContain('/base-path/api/system/terminal/sess-replay/stream');
+    expect(streamCall?.[0]).toContain('/api/system/terminal/sess-replay/stream');
 
     requestSpy.mockRestore();
   });

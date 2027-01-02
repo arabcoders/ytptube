@@ -199,7 +199,6 @@ export default defineNuxtConfig({
     ],
     optimizeDeps: {
       include: [
-        '@microsoft/fetch-event-source',
         '@xterm/addon-fit',
         '@xterm/xterm',
         'cron-parser',

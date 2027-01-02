@@ -273,11 +273,11 @@
 </template>
 
 <script setup lang="ts">
-import { fetchEventSource } from '@microsoft/fetch-event-source';
-import type { EventSourceMessage } from '@microsoft/fetch-event-source';
+import { fetchEventSource } from '~/utils/fetchEventSource';
+import type { EventSourceMessage } from '~/types/events';
 import { useStorage } from '@vueuse/core';
 import type { log_line } from '~/types/logs';
-import { copyText, parse_api_error, request, uri } from '~/utils';
+import { copyText, parse_api_error, request } from '~/utils';
 import { usePageShell } from '~/composables/usePageShell';
 import { formatClock, formatDateTime } from '~/utils/date';
 const { locale, t } = useI18n();
@@ -722,12 +722,10 @@ const startLogStream = async (): Promise<void> => {
   sseController.value = controller;
 
   try {
-    await fetchEventSource(uri('/api/logs/stream'), {
-      method: 'GET',
+    await fetchEventSource('/api/logs/stream', {
       headers: {
         Accept: 'text/event-stream',
       },
-      credentials: 'same-origin',
       signal: controller.signal,
       onopen: async (response) => {
         if (response.ok) {
